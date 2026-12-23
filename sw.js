@@ -1,11 +1,18 @@
-/* AKI Reader V39.0 NEXT-GEN Cloud PWA Service Worker — Offline Shell + .akichap Cache */
-const SHELL_CACHE = "aki-pwa-shell-v390";
+/* AKI Reader V40.0 FINAL FREEZE Cloud PWA Service Worker — Offline Shell + fflate + OPFS + CC0 Ambient */
+const SHELL_CACHE = "aki-pwa-shell-v400";
 const SHELL_ASSETS = [
   "./",
   "./index.html",
   "./styles.css",
+  "./vendor/fflate.umd.js",
+  "./v40_webgl_depth.js",
   "./zip_reader.js",
   "./app.js",
+  "./dict_compact.json",
+  "./ambient/rain.m4a",
+  "./ambient/wind.m4a",
+  "./ambient/fire.m4a",
+  "./ambient/guqin.m4a",
   "./pwa_config.json",
   "./manifest.webmanifest",
   "./icon.svg",
@@ -37,7 +44,6 @@ self.addEventListener("fetch", (event) => {
   const url = new URL(req.url);
   if (url.origin !== self.location.origin) return;
 
-  // Network-first for pwa_config.json so config updates propagate immediately when online
   if (url.pathname.endsWith("/pwa_config.json")) {
     event.respondWith(
       fetch(req).then((resp) => {

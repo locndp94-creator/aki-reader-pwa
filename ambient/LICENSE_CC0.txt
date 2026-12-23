@@ -1,0 +1,4 @@
+AKI Reader V40.0 Acoustic Ambient Loops (rain.m4a, wind.m4a, fire.m4a, guqin.m4a)
+License: CC0 1.0 Universal (Public Domain Dedication)
+https://creativecommons.org/publicdomain/zero/1.0/
+Synthesized via deterministic DSP & Karplus-Strong physical string modeling specifically for AKI Reader.

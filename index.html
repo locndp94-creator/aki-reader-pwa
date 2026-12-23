@@ -6,7 +6,7 @@
   <meta name="theme-color" content="#0c1017">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
-  <title>AKI Reader Cloud · V39.0 NEXT-GEN</title>
+  <title>AKI Reader Cloud · V40.0 FINAL FREEZE</title>
   <link rel="manifest" href="./manifest.webmanifest">
   <link rel="icon" href="./icon.svg" type="image/svg+xml">
   <link rel="apple-touch-icon" href="./icon-192.png">
@@ -17,7 +17,7 @@
     <header class="pwa-topbar">
       <div class="pwa-brand">
         <span class="brand-mark">AKI</span>
-        <span class="brand-text">Cloud PWA <small>V39.0</small></span>
+        <span class="brand-text">Cloud PWA <small>V40.0</small></span>
         <span class="net-pill" id="pwa-net-pill">Sẵn sàng</span>
       </div>
       <nav class="pwa-nav" aria-label="Điều hướng Cloud PWA">
@@ -127,11 +127,13 @@
                   <option value="warm_story">Ấm áp kể chuyện</option>
                 </select>
               </label>
-              <label>🌧 Âm nền
+              <label>🌧 Âm nền (CC0 Auto-Duck)
                 <select id="pwa-ambient" class="pwa-select">
                   <option value="off" selected>Tắt</option>
-                  <option value="rain">Mưa đêm (Duck)</option>
-                  <option value="wind">Gió núi (Duck)</option>
+                  <option value="rain">Mưa đêm</option>
+                  <option value="wind">Gió núi</option>
+                  <option value="fire">Lửa trại</option>
+                  <option value="guqin">Cổ cầm nhẹ</option>
                 </select>
               </label>
             </div>
@@ -160,6 +162,7 @@
           <div class="cinema-frame">
             <button type="button" class="cinema-arrow" id="btn-pwa-prev-panel" aria-label="Khung trước">‹</button>
             <img id="pwa-cinema-img" alt="Khung tranh Cinema" src="./icon.svg">
+            <canvas id="pwa-cinema-depth-canvas" class="pwa-depth-canvas" hidden></canvas>
             <button type="button" class="cinema-arrow" id="btn-pwa-next-panel" aria-label="Khung sau">›</button>
           </div>
           <div class="cinema-sub">
@@ -187,9 +190,9 @@
           </div>
 
           <div class="settings-card">
-            <h3>Kho chương đã lưu Offline (CacheStorage · iOS WebKit Guard)</h3>
+            <h3>Kho chương đã lưu Offline (fflate + OPFS · iOS WebKit Guard)</h3>
             <p class="muted" id="offline-storage-summary">Đang kiểm tra bộ nhớ offline…</p>
-            <p class="muted" id="ios-cache-guard-note">💡 Lưu ý iOS/Chrome iPhone: Nên cài PWA ra Màn hình chính và mở ít nhất 1 lần/tuần để WebKit không tự dọn CacheStorage.</p>
+            <p class="muted" id="ios-cache-guard-note">💡 V40.0 dùng streaming fflate (MIT) + OPFS giúp giảm đỉnh RAM tab iPhone/Android; hãy cài PWA ra Màn hình chính để bền vững trên iOS WebKit.</p>
             <div class="hero-btns">
               <button type="button" class="btn btn-secondary btn-sm" id="btn-cache-health">🩺 Kiểm tra Cache Health</button>
             </div>
@@ -210,6 +213,8 @@
 
   <div class="pwa-toast" id="pwa-toast" hidden></div>
 
+  <script src="./vendor/fflate.umd.js" defer></script>
+  <script src="./v40_webgl_depth.js" defer></script>
   <script src="./zip_reader.js" defer></script>
   <script src="./app.js" defer></script>
 </body>
