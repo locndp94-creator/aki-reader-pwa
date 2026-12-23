@@ -163,27 +163,31 @@
       const mime = mimeForEntry(entryName);
 
       if (chDir) {
-        let queue = Promise.resolve();
+        let resolveDone;
+        const doneProm = new Promise((res) => { resolveDone = res; });
+        writePromises.push(doneProm);
+
         let writableRef = null;
-        const initProm = chDir.getFileHandle(flatName, { create: true }).then((fh) => fh.createWritable()).then((w) => {
-          writableRef = w;
-        });
-        queue = queue.then(() => initProm);
+        let queue = chDir.getFileHandle(flatName, { create: true })
+          .then((fh) => fh.createWritable())
+          .then((w) => { writableRef = w; })
+          .catch(() => { writableRef = null; });
 
         file.ondata = (err, chunk, final) => {
-          if (err) return;
+          if (err) {
+            queue = queue.then(() => writableRef && writableRef.close().catch(() => {})).finally(resolveDone);
+            return;
+          }
           if (chunk && chunk.byteLength > 0) {
-            // Copy slice so fflate can reuse internal ring buffer safely
             const copy = new Uint8Array(chunk.byteLength);
             copy.set(chunk);
             queue = queue.then(() => writableRef && writableRef.write(copy));
           }
           if (final) {
-            queue = queue.then(() => writableRef && writableRef.close());
+            queue = queue.then(() => writableRef && writableRef.close()).catch(() => {}).finally(resolveDone);
           }
         };
         file.start();
-        writePromises.push(queue);
       } else {
         const parts = [];
         file.ondata = (err, chunk, final) => {
