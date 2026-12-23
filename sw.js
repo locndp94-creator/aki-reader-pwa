@@ -1,5 +1,5 @@
 /* AKI Reader V41.0 GRAND UPGRADE Cloud PWA Service Worker — Offline Shell + Vietnamese WOFF2 Fonts + fflate + OPFS + Codex */
-const SHELL_CACHE = "aki-pwa-shell-v410";
+const SHELL_CACHE = "aki-pwa-shell-v410b";
 const SHELL_ASSETS = [
   "./",
   "./index.html",
@@ -51,6 +51,7 @@ self.addEventListener("fetch", (event) => {
   if (req.method !== "GET") return;
   const url = new URL(req.url);
   if (url.origin !== self.location.origin) return;
+  if (url.pathname.startsWith("/drive/v3/") || url.pathname.startsWith("/upload/")) return;
 
   if (url.pathname.endsWith("/pwa_config.json")) {
     event.respondWith(

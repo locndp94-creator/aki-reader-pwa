@@ -693,6 +693,8 @@
         await this.renderLibraryCards();
         const savedBook = idx.books && idx.books[0] && this.progressDoc.books && this.progressDoc.books[idx.books[0].book_id];
         if (savedBook) this.renderOtherDeviceBanner(savedBook);
+        // Pre-warm Story Codex in CacheStorage so Tab 6 Bách khoa works 100% offline immediately!
+        this.loadPwaCodex(true).catch(() => {});
       } else {
         const grid = document.getElementById("pwa-chapter-grid");
         if (grid) {
@@ -1201,12 +1203,27 @@
       });
     },
 
-    async loadPwaCodex() {
+    async loadPwaCodex(silent) {
       const pill = document.getElementById("pwa-codex-pill");
       const book = (this.libraryIndex && this.libraryIndex.books && this.libraryIndex.books[0]) || null;
       const bid = (this.activeChapterMeta && this.activeChapterMeta.book_id) || (book && book.book_id) || "21b54b0dc81a8978c29454a4078bd8b8ee6a02b18776d68228f3736d121d8c68";
       const cacheKey = `./_offline/${bid}/codex_bundle.json`;
-      let doc = null;
+
+      // Fast-path: render immediately from in-memory or CacheStorage if available
+      let doc = this._codexBundle && this._codexBundle.book_id === bid ? this._codexBundle : null;
+      if (!doc && "caches" in window) {
+        try {
+          const cache = await caches.open(AKICHAP_CACHE);
+          const hit = await cache.match(cacheKey);
+          if (hit) {
+            doc = await hit.json();
+            this._codexBundle = doc;
+            if (!silent) this.renderPwaCodex();
+          }
+        } catch (_) {}
+      }
+
+      // Network refresh from Google Drive (when connected)
       try {
         if (this.accessToken) {
           let fid = book && book.codex_file_id;
@@ -1217,26 +1234,27 @@
           if (fid) {
             const r = await this.driveFetch(`/drive/v3/files/${encodeURIComponent(fid)}?alt=media`);
             if (r.ok) {
-              doc = await r.json();
-              const cache = await caches.open(AKICHAP_CACHE);
-              await cache.put(cacheKey, new Response(JSON.stringify(doc), { headers: { "Content-Type": "application/json" } }));
+              const fresh = await r.json();
+              doc = fresh;
+              this._codexBundle = fresh;
+              if (!silent) this.renderPwaCodex();
+              if ("caches" in window) {
+                caches.open(AKICHAP_CACHE)
+                  .then((c) => c.put(cacheKey, new Response(JSON.stringify(fresh), { headers: { "Content-Type": "application/json" } })))
+                  .catch(() => {});
+              }
             }
           }
         }
       } catch (_) {}
-      if (!doc && "caches" in window) {
-        try {
-          const cache = await caches.open(AKICHAP_CACHE);
-          const hit = await cache.match(cacheKey);
-          if (hit) doc = await hit.json();
-        } catch (_) {}
-      }
+
       if (!doc) {
-        if (pill) pill.textContent = "Chưa có codex_bundle.json — bấm ☁ Kết nối Google Drive hoặc chạy Sync-Drive-5TB.bat trên PC để đồng bộ Bách khoa.";
-        return;
+        if (!silent && pill) pill.textContent = "Chưa có codex_bundle.json — bấm ☁ Kết nối Google Drive hoặc chạy Sync-Drive-5TB.bat trên PC để đồng bộ Bách khoa.";
+        return null;
       }
       this._codexBundle = doc;
-      this.renderPwaCodex();
+      if (!silent) this.renderPwaCodex();
+      return doc;
     },
 
     renderPwaCodex() {
@@ -1279,7 +1297,7 @@
         });
       }
 
-      // 2. Relationship SVG
+      // 2. Relationship SVG (curved outer chords + crisp node badges)
       const rBox = document.getElementById("pwa-codex-rel-graph");
       if (rBox) {
         const visSet = new Set(visChars.map((c) => c.id));
@@ -1290,32 +1308,50 @@
         if (ids.length >= 2) {
           const ns = "http://www.w3.org/2000/svg";
           const svg = document.createElementNS(ns, "svg");
-          svg.setAttribute("viewBox", "0 0 600 260");
+          svg.setAttribute("viewBox", "0 0 640 310");
+          const cx = 320, cy = 155;
           const pos = new Map();
-          pos.set(ids[0], { x: 300, y: 130 });
+          pos.set(ids[0], { x: cx, y: cy });
           ids.slice(1).forEach((id, i) => {
             const ang = (2 * Math.PI * i) / (ids.length - 1) - Math.PI / 2;
-            pos.set(id, { x: 300 + Math.cos(ang) * 200, y: 130 + Math.sin(ang) * 95 });
+            pos.set(id, { x: cx + Math.cos(ang) * 230, y: cy + Math.sin(ang) * 108 });
           });
+          const edgeG = document.createElementNS(ns, "g");
+          const nodeG = document.createElementNS(ns, "g");
           rels.forEach((r) => {
             const a = pos.get(r.source), b = pos.get(r.target);
-            const ln = document.createElementNS(ns, "line");
-            ln.setAttribute("x1", a.x); ln.setAttribute("y1", a.y); ln.setAttribute("x2", b.x); ln.setAttribute("y2", b.y);
-            ln.setAttribute("stroke", r.type === "enemy" ? "#f87171" : "#34d399");
-            ln.setAttribute("stroke-width", "1.8");
-            svg.appendChild(ln);
+            const col = r.type === "enemy" ? "#f87171" : (r.type === "family" ? "#38bdf8" : "#34d399");
+            if (r.source === ids[0] || r.target === ids[0]) {
+              const ln = document.createElementNS(ns, "line");
+              ln.setAttribute("x1", a.x); ln.setAttribute("y1", a.y); ln.setAttribute("x2", b.x); ln.setAttribute("y2", b.y);
+              ln.setAttribute("stroke", col); ln.setAttribute("stroke-width", "1.8");
+              edgeG.appendChild(ln);
+            } else {
+              const mx = (a.x + b.x) / 2, my = (a.y + b.y) / 2;
+              let dx = mx - cx, dy = my - cy;
+              if (Math.hypot(dx, dy) < 30) { dx = -(b.y - a.y); dy = (b.x - a.x); }
+              const nd = Math.hypot(dx, dy) || 1;
+              const pth = document.createElementNS(ns, "path");
+              pth.setAttribute("d", `M ${a.x} ${a.y} Q ${mx + (dx / nd) * 65} ${my + (dy / nd) * 45} ${b.x} ${b.y}`);
+              pth.setAttribute("fill", "none"); pth.setAttribute("stroke", col);
+              pth.setAttribute("stroke-width", "1.5"); pth.setAttribute("stroke-dasharray", "4 3");
+              edgeG.appendChild(pth);
+            }
           });
           ids.forEach((id, i) => {
             const p = pos.get(id);
+            const isC = i === 0;
             const c = document.createElementNS(ns, "circle");
-            c.setAttribute("cx", p.x); c.setAttribute("cy", p.y); c.setAttribute("r", i === 0 ? "18" : "13");
-            c.setAttribute("fill", i === 0 ? "#e5b869" : "#1c2433"); c.setAttribute("stroke", "#e5b869");
+            c.setAttribute("cx", p.x); c.setAttribute("cy", p.y); c.setAttribute("r", isC ? "20" : "14");
+            c.setAttribute("fill", isC ? "#e5b869" : "#1c2433"); c.setAttribute("stroke", "#e5b869"); c.setAttribute("stroke-width", "2");
+            const nm = nfc(byId.get(id)?.name || id);
             const t = document.createElementNS(ns, "text");
-            t.setAttribute("x", p.x); t.setAttribute("y", p.y + 28); t.setAttribute("text-anchor", "middle");
-            t.setAttribute("fill", "#edf1f7"); t.setAttribute("font-size", "10.5");
-            t.textContent = nfc(byId.get(id)?.name || id);
-            svg.append(c, t);
+            t.setAttribute("x", p.x); t.setAttribute("y", p.y + (isC ? 34 : 28)); t.setAttribute("text-anchor", "middle");
+            t.setAttribute("fill", "#edf1f7"); t.setAttribute("font-size", "10.5"); t.setAttribute("font-weight", isC ? "700" : "500");
+            t.textContent = nm;
+            nodeG.append(c, t);
           });
+          svg.append(edgeG, nodeG);
           rBox.appendChild(svg);
         }
       }
