@@ -1,5 +1,5 @@
 /* AKI Reader V42.0 LIVE-SYNC & CANON CODEX Cloud PWA Service Worker — Offline Shell + Vietnamese WOFF2 Fonts + fflate + OPFS + Codex */
-const SHELL_CACHE = "aki-pwa-shell-v420";
+const SHELL_CACHE = "aki-pwa-shell-v420b";
 const SHELL_ASSETS = [
   "./",
   "./index.html",

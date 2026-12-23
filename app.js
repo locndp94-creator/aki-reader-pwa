@@ -504,7 +504,11 @@
       btnPwaRes?.addEventListener("click", () => {
         this.manualScrollUntil = 0;
         btnPwaRes.hidden = true;
-        pwaKList?.querySelector(".k-line.is-active")?.scrollIntoView({ block: "center", behavior: "smooth" });
+        const activeEl = pwaKList?.querySelector(".k-line.is-active");
+        if (activeEl && pwaKList) {
+          const top = Math.max(0, activeEl.offsetTop - pwaKList.offsetTop - Math.floor((pwaKList.clientHeight - activeEl.clientHeight) / 2));
+          pwaKList.scrollTo({ top, behavior: "smooth" });
+        }
       });
 
       const closePwaModal = () => {
@@ -1214,7 +1218,8 @@
           if (listenView && !listenView.hidden) {
             if (Date.now() >= this.manualScrollUntil) {
               if (btnRes) btnRes.hidden = true;
-              curEl.scrollIntoView({ block: "center", behavior: "smooth" });
+              const top = Math.max(0, curEl.offsetTop - kList.offsetTop - Math.floor((kList.clientHeight - curEl.clientHeight) / 2));
+              kList.scrollTo({ top, behavior: "smooth" });
             } else if (btnRes) {
               btnRes.hidden = false;
             }
