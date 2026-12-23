@@ -6,7 +6,7 @@
   <meta name="theme-color" content="#0c1017">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
-  <title>AKI Reader Cloud · V41.0 GRAND UPGRADE</title>
+  <title>AKI Reader Cloud · V42.0 LIVE-SYNC &amp; CANON CODEX</title>
   <link rel="manifest" href="./manifest.webmanifest">
   <link rel="icon" href="./icon.svg" type="image/svg+xml">
   <link rel="apple-touch-icon" href="./icon-192.png">
@@ -18,7 +18,7 @@
     <header class="pwa-topbar">
       <div class="pwa-brand">
         <span class="brand-mark">AKI</span>
-        <span class="brand-text">Cloud PWA <small>V41.0</small></span>
+        <span class="brand-text">Cloud PWA <small>V42.0</small></span>
         <span class="net-pill" id="pwa-net-pill">Sẵn sàng</span>
       </div>
       <nav class="pwa-nav" aria-label="Điều hướng Cloud PWA">
@@ -94,8 +94,9 @@
       <section class="pwa-view" id="pwa-view-listen" data-view="listen" hidden>
         <div class="listen-grid">
           <div class="listen-card">
-            <div class="art-wrap">
+            <div class="art-wrap" id="pwa-listen-art-wrap" title="Chạm để xem Cinema đúng giây hiện tại">
               <img id="pwa-listen-img" alt="Ảnh minh họa chương" src="./icon.svg">
+              <span class="pwa-panel-badge" id="pwa-listen-panel-badge" hidden>🖼 Tranh 1 / 1</span>
               <span class="voice-chip" id="pwa-voice-chip">🎙 Piper Ngọc Ngạn</span>
             </div>
             <h2 id="pwa-listen-title">Chưa mở chương audio</h2>
@@ -125,6 +126,7 @@
                   <option value="chapter">Hết chương</option>
                 </select>
               </label>
+              <button type="button" class="btn btn-ghost btn-sm is-active" id="btn-pwa-art-sync" title="Tự động đổi tranh theo lời đọc">🔄 Đổi tranh</button>
               <button type="button" class="btn btn-ghost btn-sm is-active" id="btn-pwa-autonext">⏭ Tự qua chương</button>
             </div>
             <div class="extras-row">
@@ -151,7 +153,13 @@
             <audio id="pwa-audio" preload="metadata" playsinline></audio>
           </div>
           <div class="karaoke-card">
-            <div class="karaoke-head"><strong>Lời thoại đồng bộ (chạm để tua)</strong><span id="pwa-lines-count">0 câu</span></div>
+            <div class="karaoke-head">
+              <strong>Lời thoại đồng bộ (chạm để tua)</strong>
+              <div style="display:flex;align-items:center;gap:6px">
+                <button type="button" class="btn btn-accent btn-sm" id="btn-pwa-resume-scroll" hidden>⬇ Về câu đang đọc</button>
+                <span id="pwa-lines-count">0 câu</span>
+              </div>
+            </div>
             <div class="karaoke-list" id="pwa-karaoke-list"></div>
           </div>
         </div>
@@ -249,6 +257,14 @@
     </nav>
   </div>
 
+  <div class="pwa-modal-backdrop" id="pwa-codex-modal-backdrop" hidden></div>
+  <div class="pwa-modal" id="pwa-codex-modal" hidden role="dialog" aria-modal="true" aria-label="Hồ sơ nhân vật chi tiết">
+    <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px">
+      <strong id="pwa-modal-title">Hồ sơ nhân vật</strong>
+      <button type="button" class="btn btn-ghost btn-sm" id="btn-pwa-modal-close">✕ Đóng</button>
+    </div>
+    <div id="pwa-modal-body"></div>
+  </div>
   <div class="pwa-toast" id="pwa-toast" hidden></div>
 
   <script src="./vendor/fflate.umd.js" defer></script>

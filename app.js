@@ -1,4 +1,4 @@
-/* AKI Reader Cloud V41.0 GRAND UPGRADE PWA — Vietnamese WOFF2 Fonts + NFC + fflate/OPFS + Story Codex + Visual Fidelity + Sync V2 CRDT */
+/* AKI Reader Cloud V42.0 LIVE-SYNC & CANON CODEX PWA — Live Listen Panel Sync + Canon Portraits + Vietnamese WOFF2 + fflate/OPFS + Sync V2 CRDT */
 (function () {
   "use strict";
 
@@ -13,6 +13,88 @@
   };
 
   function nfc(s) { return typeof s === "string" ? s.normalize("NFC") : String(s || ""); }
+
+  function resolveActivePanelIndex(currentSec, durationSec, panels, lineTimings) {
+    const arr = Array.isArray(panels) ? panels : [];
+    if (!arr.length) return -1;
+    const cur = Math.max(0, Number(currentSec) || 0);
+    let hasPanelTimes = false;
+    let lastStarted = -1;
+    for (let i = 0; i < arr.length; i++) {
+      const p = arr[i] || {};
+      let pStart = Number.isFinite(Number(p.start_sec)) && p.start_sec !== undefined ? Number(p.start_sec) : Infinity;
+      let pEnd = Number.isFinite(Number(p.end_sec)) && p.end_sec !== undefined ? Number(p.end_sec) : -Infinity;
+      if (Array.isArray(p.lines) && p.lines.length) {
+        for (let j = 0; j < p.lines.length; j++) {
+          const st = Number(p.lines[j].start_sec);
+          const en = Number(p.lines[j].end_sec);
+          if (Number.isFinite(st) && st < pStart) pStart = st;
+          if (Number.isFinite(en) && en > pEnd) pEnd = en;
+        }
+      }
+      if (pStart < Infinity) {
+        hasPanelTimes = true;
+        if (pEnd < pStart) pEnd = pStart + 2;
+        if (cur >= pStart && cur <= pEnd + 0.45) return i;
+        if (cur >= pStart) lastStarted = i;
+      }
+    }
+    if (hasPanelTimes) return lastStarted >= 0 ? lastStarted : 0;
+
+    const lts = Array.isArray(lineTimings) ? lineTimings : [];
+    let lastLtPanel = -1;
+    for (let i = 0; i < lts.length; i++) {
+      const lt = lts[i] || {};
+      const st = Number(lt.start_sec || 0);
+      const en = Number(lt.end_sec || st + 2);
+      const pNum = Number(lt.panel_index || 0);
+      if (pNum >= 1 && pNum <= arr.length) {
+        if (cur >= st && cur <= en + 0.45) return pNum - 1;
+        if (cur >= st) lastLtPanel = pNum - 1;
+      }
+    }
+    if (lastLtPanel >= 0) return lastLtPanel;
+
+    const dur = Math.max(0, Number(durationSec) || 0);
+    if (dur > 0) {
+      const frac = Math.max(0, Math.min(0.9999, cur / dur));
+      return Math.min(arr.length - 1, Math.floor(frac * arr.length));
+    }
+    return 0;
+  }
+
+  function mergeMicroSplitLines(rawTimings) {
+    const src = Array.isArray(rawTimings) ? rawTimings : [];
+    const out = [];
+    for (let i = 0; i < src.length; i++) {
+      const lt = src[i] || {};
+      const text = nfc(lt.text || "").trim();
+      const speaker = nfc(lt.speaker || "").trim();
+      const start = Number(lt.start_sec || 0);
+      const end = Number(lt.end_sec || start + 1.5);
+      const prev = out.length ? out[out.length - 1] : null;
+      const sameSpk = prev && prev.speaker === speaker;
+      const gap = prev ? (start - prev.end_sec) : 99;
+      const isMicro = text.length > 0 && text.length < 16;
+      const prevWasMicro = prev && prev.text.length < 16;
+      if (prev && sameSpk && gap >= -0.2 && gap < 1.2 && (isMicro || prevWasMicro) && (prev.text.length + text.length + 1) <= 130) {
+        prev.text = (prev.text + " " + text).replace(/\s+/g, " ").trim();
+        prev.end_sec = Math.max(prev.end_sec, end);
+        prev.orig_indices.push(i);
+      } else {
+        out.push({
+          speaker,
+          voice_name: nfc(lt.voice_name || (speaker ? "VieNeu" : "Piper Ngọc Ngạn")),
+          text,
+          start_sec: start,
+          end_sec: end,
+          panel_index: Number(lt.panel_index || 0),
+          orig_indices: [i]
+        });
+      }
+    }
+    return out;
+  }
 
   function monogramUri(name, gender) {
     const parts = nfc(name).split(/\s+/).filter(Boolean);
@@ -29,8 +111,20 @@
 
   function detectDefaultDevice() {
     const ua = navigator.userAgent || "";
+    const plat = (navigator.userAgentData && navigator.userAgentData.platform) || navigator.platform || "";
+    const touch = Number(navigator.maxTouchPoints || 0);
+    const minSide = Math.min(window.screen ? window.screen.width : window.innerWidth, window.screen ? window.screen.height : window.innerHeight);
     if (/iPhone|iPod/i.test(ua)) return "iPhone-Chrome";
-    if (/Android/i.test(ua)) return "Android-Tablet";
+    if (/iPad/i.test(ua) || (/Mac/i.test(plat) && touch > 1)) return "iPad-Browser";
+    if (/Android/i.test(ua) || /Android/i.test(plat)) {
+      if (/Mobile/i.test(ua) && minSide < 600) return "Android-Phone";
+      return "Android-Tablet";
+    }
+    // Chrome on Android Tablet with "Request Desktop Site" enabled reports Linux/X11 + touch > 1!
+    if (/Linux/i.test(ua) && touch > 1) {
+      return minSide >= 600 ? "Android-Tablet" : "Android-Phone";
+    }
+    if (touch > 1 && minSide >= 600 && !/Windows/i.test(ua)) return "Android-Tablet";
     return "PC-Browser";
   }
 
@@ -115,8 +209,14 @@
     activeChapterMeta: null,
     activeUnpacked: null,
     activePanelIdx: 0,
+    activeListenPanelIdx: -1,
+    listenArtSync: true,
+    displayTimings: [],
     activeLineIdx: -1,
+    activeDisplayLineIdx: -1,
+    manualScrollUntil: 0,
     fontSize: 19,
+    resolveActivePanelIndex,
     fontSerif: true,
     autoNext: true,
     sleepUntilChapterEnd: false,
@@ -175,7 +275,7 @@
           if (elR) elR.value = this.cfg.relayUrl;
         }
         if (pub.app_name) {
-          document.title = `${pub.app_name} Cloud · V41.0 GRAND UPGRADE`;
+          document.title = `${pub.app_name} Cloud · V42.0 LIVE-SYNC & CANON CODEX`;
         }
         const sub = document.getElementById("pwa-hero-sub");
         if (sub && this.cfg.clientId) {
@@ -191,11 +291,16 @@
     },
 
     loadConfig() {
+      const detected = detectDefaultDevice();
       try {
         const saved = JSON.parse(localStorage.getItem("aki_pwa_cfg") || "{}");
         Object.assign(this.cfg, saved);
+        // Auto-correct stale default "PC-Browser" on real Tablet/iPhone when user never typed a custom name
+        if (!saved.deviceNameCustom && (this.cfg.deviceName === "PC-Browser" || !this.cfg.deviceName) && detected !== "PC-Browser") {
+          this.cfg.deviceName = detected;
+        }
       } catch (_) {}
-      document.getElementById("cfg-device-name").value = this.cfg.deviceName || detectDefaultDevice();
+      document.getElementById("cfg-device-name").value = this.cfg.deviceName || detected;
       document.getElementById("cfg-client-id").value = this.cfg.clientId || "";
       document.getElementById("cfg-api-base").value = this.cfg.apiBase || "https://www.googleapis.com";
       document.getElementById("cfg-relay-url").value = this.cfg.relayUrl || "";
@@ -203,7 +308,10 @@
     },
 
     saveConfig() {
-      this.cfg.deviceName = (document.getElementById("cfg-device-name").value || "").trim() || detectDefaultDevice();
+      const typed = (document.getElementById("cfg-device-name").value || "").trim();
+      const detected = detectDefaultDevice();
+      this.cfg.deviceName = typed || detected;
+      this.cfg.deviceNameCustom = Boolean(typed && typed !== detected);
       this.cfg.clientId = (document.getElementById("cfg-client-id").value || "").trim();
       this.cfg.apiBase = (document.getElementById("cfg-api-base").value || "https://www.googleapis.com").trim().replace(/\/+$/, "");
       this.cfg.relayUrl = (document.getElementById("cfg-relay-url").value || "").trim();
@@ -363,6 +471,49 @@
         bar.style.width = pct.toFixed(1) + "%";
       }, { passive: true });
 
+      const savedArtSync = localStorage.getItem("aki_pwa_art_sync");
+      if (savedArtSync !== null) this.listenArtSync = savedArtSync === "1";
+      const btnArtSync = document.getElementById("btn-pwa-art-sync");
+      if (btnArtSync) {
+        btnArtSync.classList.toggle("is-active", this.listenArtSync);
+        btnArtSync.addEventListener("click", () => {
+          this.listenArtSync = !this.listenArtSync;
+          btnArtSync.classList.toggle("is-active", this.listenArtSync);
+          localStorage.setItem("aki_pwa_art_sync", this.listenArtSync ? "1" : "0");
+          const aEl = document.getElementById("pwa-audio");
+          if (this.listenArtSync && aEl) this.syncListenPanel(Number(aEl.currentTime || 0), Number(aEl.duration || 0), true);
+          this.toast(this.listenArtSync ? "🔄 Đã bật tự động đổi tranh theo lời đọc." : "Đã khóa giữ nguyên ảnh hiện tại.");
+        });
+      }
+      document.getElementById("pwa-listen-art-wrap")?.addEventListener("click", () => {
+        if (this.activeUnpacked && this.activeUnpacked.panels.length) {
+          const idx = this.activeListenPanelIdx >= 0 ? this.activeListenPanelIdx : this.activePanelIdx;
+          this.showPanel(idx);
+          this.switchTab("cinema");
+        }
+      });
+
+      const pwaKList = document.getElementById("pwa-karaoke-list");
+      const btnPwaRes = document.getElementById("btn-pwa-resume-scroll");
+      const markPwaManual = () => {
+        this.manualScrollUntil = Date.now() + 8000;
+        if (btnPwaRes && this.activeDisplayLineIdx >= 0) btnPwaRes.hidden = false;
+      };
+      pwaKList?.addEventListener("wheel", markPwaManual, { passive: true });
+      pwaKList?.addEventListener("touchstart", markPwaManual, { passive: true });
+      btnPwaRes?.addEventListener("click", () => {
+        this.manualScrollUntil = 0;
+        btnPwaRes.hidden = true;
+        pwaKList?.querySelector(".k-line.is-active")?.scrollIntoView({ block: "center", behavior: "smooth" });
+      });
+
+      const closePwaModal = () => {
+        document.getElementById("pwa-codex-modal-backdrop").hidden = true;
+        document.getElementById("pwa-codex-modal").hidden = true;
+      };
+      document.getElementById("btn-pwa-modal-close")?.addEventListener("click", closePwaModal);
+      document.getElementById("pwa-codex-modal-backdrop")?.addEventListener("click", closePwaModal);
+
       const btnAutoNext = document.getElementById("btn-pwa-autonext");
       btnAutoNext?.addEventListener("click", () => {
         this.autoNext = !this.autoNext;
@@ -445,10 +596,12 @@
       btnCinemaPlay?.addEventListener("click", togglePlay);
       document.getElementById("btn-pwa-rew").addEventListener("click", () => {
         audio.currentTime = Math.max(0, (audio.currentTime || 0) - 15);
+        this.syncLineHighlight(audio.currentTime, true);
         this.recordProgress(true);
       });
       document.getElementById("btn-pwa-fwd").addEventListener("click", () => {
         audio.currentTime = Math.min(audio.duration || 99999, (audio.currentTime || 0) + 30);
+        this.syncLineHighlight(audio.currentTime, true);
       });
       document.getElementById("pwa-speed").addEventListener("change", (e) => {
         audio.playbackRate = Number(e.target.value) || 1;
@@ -472,6 +625,7 @@
           const next = (Number(seek.value) / 100) * audio.duration;
           const rewound = next + 5 < audio.currentTime;
           audio.currentTime = next;
+          this.syncLineHighlight(next, true);
           if (rewound) this.recordProgress(true);
         }
       });
@@ -512,7 +666,13 @@
           }
         }
       });
-      audio.addEventListener("loadedmetadata", () => { document.getElementById("pwa-dur").textContent = fmtTime(audio.duration); });
+      audio.addEventListener("loadedmetadata", () => {
+        document.getElementById("pwa-dur").textContent = fmtTime(audio.duration);
+        this.syncListenPanel(Number(audio.currentTime || 0), Number(audio.duration || 0), true);
+      });
+      audio.addEventListener("seeked", () => {
+        this.syncLineHighlight(Number(audio.currentTime || 0), true);
+      });
       audio.addEventListener("timeupdate", () => {
         const cur = Number(audio.currentTime || 0);
         const dur = Number(audio.duration || 0);
@@ -525,7 +685,7 @@
             this.maybePreloadNextChapter();
           }
         }
-        this.syncLineHighlight(cur);
+        this.syncLineHighlight(cur, false);
       });
 
       // Event-driven progress sync on visibilitychange & pagehide
@@ -760,10 +920,10 @@
 
     async fetchAkiChapResponse(book, ch) {
       const cacheKey = `./_offline/${book.book_id}/ch_${ch.chapter_number}.akichap`;
-      // Fast-path 1: Already unpacked in OPFS disk? Zero network, zero 25MB RAM!
+      // Fast-path 1: Already unpacked in OPFS disk? Zero network!
       const opfsHit = await window.AkiZipReader.openFromOpfs(cacheKey);
       if (opfsHit) {
-        document.getElementById("pwa-net-pill").textContent = "✈ OPFS Offline (0 RAM)";
+        document.getElementById("pwa-net-pill").textContent = "✈ Offline (OPFS)";
         return { unpacked: opfsHit, fromCache: true, cacheKey };
       }
       // Fast-path 2: CacheStorage offline copy -> stream via fflate into OPFS!
@@ -829,11 +989,22 @@
         body.appendChild(p);
       });
 
-      // Listen
-      document.getElementById("pwa-listen-title").textContent = ch.chapter_title || `Chương ${ch.chapter_number}`;
+      // Listen (with V42.0 Live Panel Sync + Micro-Split Display Merge)
+      document.getElementById("pwa-listen-title").textContent = nfc(ch.chapter_title || `Chương ${ch.chapter_number}`);
+      this.activeListenPanelIdx = -1;
+      this.activeLineIdx = -1;
+      this.activeDisplayLineIdx = -1;
+      this.manualScrollUntil = 0;
+      const btnRes = document.getElementById("btn-pwa-resume-scroll");
+      if (btnRes) btnRes.hidden = true;
       const img = document.getElementById("pwa-listen-img");
+      const pBadge = document.getElementById("pwa-listen-panel-badge");
       if (unpacked.panels[0] && unpacked.panels[0].image_url) {
         img.src = unpacked.panels[0].image_url;
+      }
+      if (pBadge) {
+        pBadge.hidden = unpacked.panels.length === 0;
+        if (unpacked.panels.length) pBadge.textContent = `🖼 Tranh 1 / ${unpacked.panels.length}`;
       }
       const audio = document.getElementById("pwa-audio");
       if (unpacked.audioBlobUrl) {
@@ -846,33 +1017,45 @@
       const wTimings = Array.isArray(ch.word_timings) ? ch.word_timings : [];
       this._pwaWordTimings = wTimings;
       this._pwaActiveWordIdx = -1;
+      this.displayTimings = mergeMicroSplitLines(timings);
+      const useRaw = wTimings.length > 0;
+      const rows = useRaw ? timings.map((lt, i) => ({
+        speaker: nfc(lt.speaker || ""),
+        voice_name: nfc(lt.voice_name || (lt.speaker ? "VieNeu" : "Piper Ngọc Ngạn")),
+        text: nfc(lt.text || ""),
+        start_sec: Number(lt.start_sec || 0),
+        end_sec: Number(lt.end_sec || 0),
+        orig_indices: [i]
+      })) : this.displayTimings;
+
       const wByLine = new Map();
       wTimings.forEach((w, wi) => {
         const li = Number(w.line_index ?? 0);
         if (!wByLine.has(li)) wByLine.set(li, []);
         wByLine.get(li).push({ ...w, _wi: wi });
       });
-      document.getElementById("pwa-lines-count").textContent = wTimings.length
+      document.getElementById("pwa-lines-count").textContent = useRaw
         ? `${timings.length} câu · ✨ ${wTimings.length} từ`
-        : `${timings.length} câu`;
-      timings.forEach((lt, idx) => {
+        : `${rows.length} đoạn thoại`;
+      rows.forEach((lt, idx) => {
         const btn = document.createElement("button");
         btn.type = "button";
         btn.className = "k-line";
-        btn.dataset.idx = String(idx);
+        btn.dataset.dispIdx = String(idx);
+        btn.dataset.idx = String(lt.orig_indices[0]);
         const m = document.createElement("div");
         m.className = "k-meta";
         m.innerHTML = `<span></span><span></span>`;
         if (lt.speaker) {
           m.children[0].className = "k-spk-char";
-          m.children[0].textContent = nfc(`🎭 ${lt.speaker} · ${lt.voice_name || "VieNeu"}`);
+          m.children[0].textContent = `🎭 ${lt.speaker} · ${lt.voice_name}`;
         } else {
           m.children[0].className = "k-spk-narr";
-          m.children[0].textContent = nfc(`🎙 Người dẫn chuyện · ${lt.voice_name || "Piper Ngọc Ngạn"}`);
+          m.children[0].textContent = `🎙 Người dẫn chuyện · ${lt.voice_name}`;
         }
         m.children[1].textContent = fmtTime(lt.start_sec);
         const t = document.createElement("div");
-        const lw = wByLine.get(idx);
+        const lw = useRaw ? wByLine.get(lt.orig_indices[0]) : null;
         if (lw && lw.length) {
           lw.forEach((w) => {
             const sp = document.createElement("span");
@@ -882,21 +1065,25 @@
             t.appendChild(sp);
           });
         } else {
-          t.textContent = nfc(lt.text || "");
+          t.textContent = lt.text;
         }
         btn.append(m, t);
         btn.addEventListener("click", () => {
+          this.manualScrollUntil = 0;
+          if (btnRes) btnRes.hidden = true;
           if (audio.src) {
             audio.currentTime = Number(lt.start_sec || 0);
+            this.syncLineHighlight(audio.currentTime, true);
             audio.play().catch(() => {});
           }
         });
         kList.appendChild(btn);
       });
 
-      // Cinema
-      document.getElementById("pwa-cinema-title").textContent = `Ch.${ch.chapter_number} · ${ch.chapter_title || ""}`;
+      // Cinema + Initial Listen Art Sync
+      document.getElementById("pwa-cinema-title").textContent = nfc(`Ch.${ch.chapter_number} · ${ch.chapter_title || ""}`);
       this.showPanel(0);
+      this.syncListenPanel(0, Number(ch.duration_sec || 0), true);
     },
 
     startPwaWordLoop(audio) {
@@ -954,30 +1141,86 @@
       document.getElementById("pwa-cinema-text").textContent = nfc((p.lines || []).slice(0, 2).map((l) => l.text).join(" ") || `Khung ${this.activePanelIdx + 1}`);
     },
 
-    syncLineHighlight(curSec) {
-      if (!this.activeUnpacked) return;
+    syncListenPanel(curSec, durSec, force) {
+      if (!this.activeUnpacked || !this.activeUnpacked.panels.length) return;
+      const panels = this.activeUnpacked.panels;
       const timings = this.activeUnpacked.chapter.line_timings || [];
+      const dur = Number(durSec || this.activeUnpacked.chapter.duration_sec || 0);
+      const idx = resolveActivePanelIndex(curSec, dur, panels, timings);
+      if (idx < 0 || idx >= panels.length) return;
+      const badge = document.getElementById("pwa-listen-panel-badge");
+      if (badge) {
+        badge.hidden = false;
+        badge.textContent = `🖼 Tranh ${idx + 1} / ${panels.length}`;
+      }
+      if (idx !== this.activePanelIdx) this.showPanel(idx);
+      if (!this.listenArtSync) return;
+      if (!force && idx === this.activeListenPanelIdx) return;
+      this.activeListenPanelIdx = idx;
+      const targetUrl = panels[idx] && panels[idx].image_url;
+      const imgEl = document.getElementById("pwa-listen-img");
+      if (imgEl && targetUrl && imgEl.src !== targetUrl) {
+        imgEl.classList.add("is-fading");
+        const pre = new Image();
+        pre.onload = () => {
+          if (this.activeListenPanelIdx === idx) {
+            imgEl.src = targetUrl;
+            window.requestAnimationFrame(() => imgEl.classList.remove("is-fading"));
+          }
+        };
+        pre.onerror = () => {
+          imgEl.src = targetUrl;
+          imgEl.classList.remove("is-fading");
+        };
+        pre.src = targetUrl;
+      }
+      if (targetUrl) this.updateMediaSession(targetUrl);
+    },
+
+    syncLineHighlight(curSec, forceArt) {
+      if (!this.activeUnpacked) return;
+      const audio = document.getElementById("pwa-audio");
+      const dur = Number((audio && audio.duration) || this.activeUnpacked.chapter.duration_sec || 0);
+      this.syncListenPanel(curSec, dur, Boolean(forceArt));
+
+      const timings = this.activeUnpacked.chapter.line_timings || [];
+      if (!timings.length) return;
       let found = -1;
       for (let i = 0; i < timings.length; i++) {
         const st = Number(timings[i].start_sec || 0);
         const en = Number(timings[i].end_sec || st + 2);
-        if (curSec >= st && curSec <= en + 0.35) { found = i; break; }
+        if (curSec >= st && curSec <= en + 0.45) { found = i; break; }
       }
-      if (found < 0 || found === this.activeLineIdx) return;
-      this.activeLineIdx = found;
-      const lt = timings[found];
-      document.getElementById("pwa-voice-chip").textContent = lt.speaker ? `🎭 ${lt.speaker}` : `🎙 ${lt.voice_name || "Piper Ngọc Ngạn"}`;
-      const kList = document.getElementById("pwa-karaoke-list");
-      kList.querySelectorAll(".k-line.is-active").forEach((el) => el.classList.remove("is-active"));
-      const curEl = kList.querySelector(`.k-line[data-idx="${found}"]`);
-      if (curEl) {
-        curEl.classList.add("is-active");
-        const listenView = document.getElementById("pwa-view-listen");
-        if (listenView && !listenView.hidden) {
-          curEl.scrollIntoView({ block: "nearest", behavior: "smooth" });
+      if (found < 0) {
+        for (let i = timings.length - 1; i >= 0; i--) {
+          if (curSec >= Number(timings[i].start_sec || 0)) { found = i; break; }
         }
       }
-      if (lt.panel_index) this.showPanel(Number(lt.panel_index) - 1);
+      if (found < 0 || (!forceArt && found === this.activeLineIdx)) return;
+      this.activeLineIdx = found;
+      const lt = timings[found];
+      document.getElementById("pwa-voice-chip").textContent = lt.speaker ? nfc(`🎭 ${lt.speaker}`) : nfc(`🎙 ${lt.voice_name || "Piper Ngọc Ngạn"}`);
+      const useRaw = this._pwaWordTimings && this._pwaWordTimings.length > 0;
+      const dispIdx = useRaw ? found : this.displayTimings.findIndex((d) => d.orig_indices.includes(found));
+      this.activeDisplayLineIdx = dispIdx;
+      const kList = document.getElementById("pwa-karaoke-list");
+      const btnRes = document.getElementById("btn-pwa-resume-scroll");
+      if (kList && dispIdx >= 0) {
+        kList.querySelectorAll(".k-line.is-active").forEach((el) => el.classList.remove("is-active"));
+        const curEl = kList.querySelector(`.k-line[data-disp-idx="${dispIdx}"]`);
+        if (curEl) {
+          curEl.classList.add("is-active");
+          const listenView = document.getElementById("pwa-view-listen");
+          if (listenView && !listenView.hidden) {
+            if (Date.now() >= this.manualScrollUntil) {
+              if (btnRes) btnRes.hidden = true;
+              curEl.scrollIntoView({ block: "center", behavior: "smooth" });
+            } else if (btnRes) {
+              btnRes.hidden = false;
+            }
+          }
+        }
+      }
     },
 
     async saveActiveChapterOffline() {
@@ -1269,11 +1512,11 @@
       const pill = document.getElementById("pwa-codex-pill");
       if (pill) pill.textContent = `🔒 Chống spoiler ≤ Ch.${maxCh} · ${visChars.length} nhân vật (ẩn ${hiddenCnt} mục tương lai) · Hoạt động offline 100%`;
 
-      // 1. Characters
+      // 1. Characters (100% Vietnamese + tap opens Character Detail Modal)
       const grid = document.getElementById("pwa-codex-char-grid");
       if (grid) {
         grid.innerHTML = "";
-        visChars.filter((c) => !q || [c.name, c.role, c.faction, c.realm, ...(c.aliases || [])].join(" ").toLowerCase().includes(q)).forEach((c) => {
+        visChars.filter((c) => !q || [c.name, c.role, c.tier_label, c.faction, c.realm, ...(c.aliases || [])].join(" ").toLowerCase().includes(q)).forEach((c) => {
           const card = document.createElement("div");
           card.className = "pwa-codex-card";
           const hd = document.createElement("div");
@@ -1287,17 +1530,18 @@
           nm.textContent = nfc(c.name);
           const sub = document.createElement("div");
           sub.className = "muted";
-          sub.textContent = nfc(`${c.role || ""} · ${c.realm || ""}`);
+          sub.textContent = nfc(`${c.role || ""}${c.tier_label ? " · " + c.tier_label : ""} · ${c.realm || ""}`);
           info.append(nm, sub);
           hd.append(im, info);
           const bio = document.createElement("div");
           bio.textContent = nfc(c.bio || "");
           card.append(hd, bio);
+          card.addEventListener("click", () => this.openPwaCharacterModal(c, visChars, doc.relationships || [], maxCh));
           grid.appendChild(card);
         });
       }
 
-      // 2. Relationship SVG (curved outer chords + crisp node badges)
+      // 2. Relationship SVG (clipped circular Canon portraits inside every node + outer radial pill labels + color legend!)
       const rBox = document.getElementById("pwa-codex-rel-graph");
       if (rBox) {
         const visSet = new Set(visChars.map((c) => c.id));
@@ -1306,33 +1550,55 @@
         const ids = Array.from(new Set(rels.flatMap((r) => [r.source, r.target])));
         rBox.innerHTML = "";
         if (ids.length >= 2) {
+          const leg = document.createElement("div");
+          leg.className = "pwa-rel-legend";
+          leg.innerHTML = `<span><i class="pwa-rel-dot" style="background:#34d399"></i>Đồng minh</span><span><i class="pwa-rel-dot" style="background:#e5b869"></i>Gia tộc/Sư đồ</span><span><i class="pwa-rel-dot" style="background:#f87171"></i>Đối địch</span><span><i class="pwa-rel-dot" style="background:#c084fc"></i>Phức tạp</span>`;
+          rBox.appendChild(leg);
+
+          const W = 720, H = 370, cx = W / 2, cy = H / 2;
           const ns = "http://www.w3.org/2000/svg";
           const svg = document.createElementNS(ns, "svg");
-          svg.setAttribute("viewBox", "0 0 640 310");
-          const cx = 320, cy = 155;
+          svg.setAttribute("viewBox", `0 0 ${W} ${H}`);
           const pos = new Map();
+          const angMap = new Map();
           pos.set(ids[0], { x: cx, y: cy });
           ids.slice(1).forEach((id, i) => {
             const ang = (2 * Math.PI * i) / (ids.length - 1) - Math.PI / 2;
-            pos.set(id, { x: cx + Math.cos(ang) * 230, y: cy + Math.sin(ang) * 108 });
+            angMap.set(id, ang);
+            pos.set(id, { x: cx + Math.cos(ang) * 245, y: cy + Math.sin(ang) * 124 });
           });
+
+          const defs = document.createElementNS(ns, "defs");
+          ids.forEach((id, i) => {
+            const p = pos.get(id);
+            const r = i === 0 ? 25 : 19;
+            const cp = document.createElementNS(ns, "clipPath");
+            cp.setAttribute("id", `pwa-rel-clip-${i}`);
+            const cc = document.createElementNS(ns, "circle");
+            cc.setAttribute("cx", p.x); cc.setAttribute("cy", p.y); cc.setAttribute("r", String(r - 2));
+            cp.appendChild(cc);
+            defs.appendChild(cp);
+          });
+          svg.appendChild(defs);
+
           const edgeG = document.createElementNS(ns, "g");
           const nodeG = document.createElementNS(ns, "g");
+          const eCol = { family: "#e5b869", faction: "#e5b869", ally: "#34d399", enemy: "#f87171", complex: "#c084fc" };
           rels.forEach((r) => {
             const a = pos.get(r.source), b = pos.get(r.target);
-            const col = r.type === "enemy" ? "#f87171" : (r.type === "family" ? "#38bdf8" : "#34d399");
+            const col = eCol[r.type] || "#94a3b8";
             if (r.source === ids[0] || r.target === ids[0]) {
               const ln = document.createElementNS(ns, "line");
               ln.setAttribute("x1", a.x); ln.setAttribute("y1", a.y); ln.setAttribute("x2", b.x); ln.setAttribute("y2", b.y);
-              ln.setAttribute("stroke", col); ln.setAttribute("stroke-width", "1.8");
+              ln.setAttribute("stroke", col); ln.setAttribute("stroke-width", "1.9"); ln.setAttribute("stroke-opacity", "0.75");
               edgeG.appendChild(ln);
             } else {
               const mx = (a.x + b.x) / 2, my = (a.y + b.y) / 2;
               let dx = mx - cx, dy = my - cy;
-              if (Math.hypot(dx, dy) < 30) { dx = -(b.y - a.y); dy = (b.x - a.x); }
+              if (Math.hypot(dx, dy) < 32) { dx = -(b.y - a.y); dy = (b.x - a.x); }
               const nd = Math.hypot(dx, dy) || 1;
               const pth = document.createElementNS(ns, "path");
-              pth.setAttribute("d", `M ${a.x} ${a.y} Q ${mx + (dx / nd) * 65} ${my + (dy / nd) * 45} ${b.x} ${b.y}`);
+              pth.setAttribute("d", `M ${a.x} ${a.y} Q ${mx + (dx / nd) * 75} ${my + (dy / nd) * 52} ${b.x} ${b.y}`);
               pth.setAttribute("fill", "none"); pth.setAttribute("stroke", col);
               pth.setAttribute("stroke-width", "1.5"); pth.setAttribute("stroke-dasharray", "4 3");
               edgeG.appendChild(pth);
@@ -1340,23 +1606,49 @@
           });
           ids.forEach((id, i) => {
             const p = pos.get(id);
+            const ch = byId.get(id);
             const isC = i === 0;
+            const r = isC ? 25 : 19;
+            const g = document.createElementNS(ns, "g");
+            g.style.cursor = "pointer";
             const c = document.createElementNS(ns, "circle");
-            c.setAttribute("cx", p.x); c.setAttribute("cy", p.y); c.setAttribute("r", isC ? "20" : "14");
-            c.setAttribute("fill", isC ? "#e5b869" : "#1c2433"); c.setAttribute("stroke", "#e5b869"); c.setAttribute("stroke-width", "2");
-            const nm = nfc(byId.get(id)?.name || id);
+            c.setAttribute("cx", p.x); c.setAttribute("cy", p.y); c.setAttribute("r", String(r));
+            c.setAttribute("fill", isC ? "#2a2214" : "#182336"); c.setAttribute("stroke", "#e5b869"); c.setAttribute("stroke-width", isC ? "2.6" : "1.8");
+            const im = document.createElementNS(ns, "image");
+            im.setAttribute("href", (ch && ch.portrait_data_uri) || monogramUri(ch?.name || id, ch?.gender));
+            im.setAttribute("x", String(p.x - r + 2)); im.setAttribute("y", String(p.y - r + 2));
+            im.setAttribute("width", String((r - 2) * 2)); im.setAttribute("height", String((r - 2) * 2));
+            im.setAttribute("preserveAspectRatio", "xMidYMid slice");
+            im.setAttribute("clip-path", `url(#pwa-rel-clip-${i})`);
+
+            const nm = nfc(ch?.name || id);
+            const nameW = Math.max(66, nm.length * 6.3 + 12);
+            let nx = p.x, ny = p.y + r + 15;
+            if (!isC) {
+              const ang = angMap.get(id) || 0;
+              if (Math.sin(ang) < -0.45) ny = p.y - r - 8;
+              else if (Math.sin(ang) > 0.45) ny = p.y + r + 16;
+              else { nx = p.x + (Math.cos(ang) >= 0 ? (r + nameW / 2 + 6) : -(r + nameW / 2 + 6)); ny = p.y + 4; }
+              nx = Math.max(nameW / 2 + 4, Math.min(W - nameW / 2 - 4, nx));
+            }
+            const pill = document.createElementNS(ns, "rect");
+            pill.setAttribute("x", String(nx - nameW / 2)); pill.setAttribute("y", String(ny - 11));
+            pill.setAttribute("width", String(nameW)); pill.setAttribute("height", "17"); pill.setAttribute("rx", "5");
+            pill.setAttribute("fill", isC ? "#e5b869" : "#0b111d"); pill.setAttribute("fill-opacity", "0.94");
             const t = document.createElementNS(ns, "text");
-            t.setAttribute("x", p.x); t.setAttribute("y", p.y + (isC ? 34 : 28)); t.setAttribute("text-anchor", "middle");
-            t.setAttribute("fill", "#edf1f7"); t.setAttribute("font-size", "10.5"); t.setAttribute("font-weight", isC ? "700" : "500");
+            t.setAttribute("x", String(nx)); t.setAttribute("y", String(ny + 1)); t.setAttribute("text-anchor", "middle");
+            t.setAttribute("fill", isC ? "#141008" : "#edf1f7"); t.setAttribute("font-size", "10.2"); t.setAttribute("font-weight", "700");
             t.textContent = nm;
-            nodeG.append(c, t);
+            g.append(c, im, pill, t);
+            g.addEventListener("click", () => { if (ch) this.openPwaCharacterModal(ch, visChars, doc.relationships || [], maxCh); });
+            nodeG.appendChild(g);
           });
           svg.append(edgeG, nodeG);
           rBox.appendChild(svg);
         }
       }
 
-      // 3. World
+      // 3. World + Visual Cultivation Ladder
       const wBox = document.getElementById("pwa-codex-world");
       if (wBox) {
         wBox.innerHTML = "";
@@ -1365,6 +1657,26 @@
         ov.className = "settings-card";
         ov.textContent = nfc(w.overview || "");
         wBox.appendChild(ov);
+
+        const ladder = (w.cultivation_ladder || []).filter((x) => Number(x.unlock_chapter || 1) <= maxCh);
+        if (ladder.length) {
+          let curSt = 1;
+          ladder.forEach((s) => { if (Number(s.protagonist_reach_chapter || 1) <= maxCh) curSt = Number(s.stage || 1); });
+          const sec = document.createElement("div");
+          sec.className = "settings-card";
+          const h = document.createElement("h3"); h.textContent = `🏔 Thang Cảnh Giới (Khương Vọng tại Ch.${maxCh})`;
+          const row = document.createElement("div"); row.className = "pwa-realm-ladder";
+          ladder.forEach((s) => {
+            const st = document.createElement("div");
+            st.className = "pwa-realm-step" + (Number(s.stage) === curSt ? " is-current" : "");
+            st.innerHTML = `<div class="muted" style="font-size:10px">Bậc ${s.stage}${Number(s.stage) === curSt ? " · 📍 Hiện tại" : ""}</div><strong></strong>`;
+            st.querySelector("strong").textContent = nfc(s.name || "");
+            row.appendChild(st);
+          });
+          sec.append(h, row);
+          wBox.appendChild(sec);
+        }
+
         [["⚡ Hệ thống Tu luyện", w.cultivation_realms], ["🏯 Thế lực", w.factions], ["🧭 Địa danh", w.locations], ["🗡 Bảo vật", w.artifacts_and_terms]].forEach(([t, arr]) => {
           const items = (arr || []).filter((x) => Number(x.unlock_chapter || 1) <= maxCh);
           if (!items.length) return;
@@ -1397,6 +1709,56 @@
           aBox.appendChild(card);
         });
       }
+    },
+
+    openPwaCharacterModal(c, visChars, allRels, maxCh) {
+      const bd = document.getElementById("pwa-codex-modal-backdrop");
+      const md = document.getElementById("pwa-codex-modal");
+      const title = document.getElementById("pwa-modal-title");
+      const body = document.getElementById("pwa-modal-body");
+      if (!bd || !md || !body || !c) return;
+      if (title) title.textContent = nfc(`🎭 ${c.name}`);
+      body.innerHTML = "";
+      const top = document.createElement("div");
+      top.style.display = "flex"; top.style.gap = "12px"; top.style.flexWrap = "wrap";
+      const im = document.createElement("img");
+      im.className = "pwa-modal-portrait";
+      im.alt = nfc(c.name);
+      im.src = c.portrait_data_uri || monogramUri(c.name, c.gender);
+      const info = document.createElement("div");
+      info.style.flex = "1 1 200px";
+      const r = document.createElement("div"); r.className = "muted";
+      r.textContent = nfc(`${c.role || ""}${c.tier_label ? " · " + c.tier_label : ""} · ${c.faction || ""}`);
+      const rm = document.createElement("div"); rm.style.margin = "4px 0"; rm.style.fontWeight = "700"; rm.style.color = "var(--accent)";
+      rm.textContent = nfc(`⚔ ${c.realm || ""}`);
+      const bio = document.createElement("p"); bio.style.margin = "6px 0"; bio.textContent = nfc(c.bio || "");
+      info.append(r, rm, bio);
+      top.append(im, info);
+      body.appendChild(top);
+      if (c.visual_look) {
+        const vl = document.createElement("p"); vl.className = "muted"; vl.style.marginTop = "8px";
+        vl.textContent = nfc(`🎨 Tạo hình Canon: ${c.visual_look}`);
+        body.appendChild(vl);
+      }
+      const byId = new Map((visChars || []).map((x) => [x.id, x]));
+      const rels = (allRels || []).filter((x) => Number(x.unlock_chapter || 1) <= maxCh && (x.source === c.id || x.target === c.id));
+      if (rels.length) {
+        const box = document.createElement("div"); box.style.marginTop = "10px";
+        const h = document.createElement("strong"); h.textContent = "🕸 Quan hệ liên kết:";
+        const row = document.createElement("div"); row.style.display = "flex"; row.style.gap = "6px"; row.style.flexWrap = "wrap"; row.style.marginTop = "6px";
+        rels.forEach((rel) => {
+          const o = byId.get(rel.source === c.id ? rel.target : rel.source);
+          if (!o) return;
+          const b = document.createElement("button"); b.type = "button"; b.className = "btn btn-secondary btn-sm";
+          b.textContent = nfc(`${o.name} · ${rel.label}`);
+          b.addEventListener("click", () => this.openPwaCharacterModal(o, visChars, allRels, maxCh));
+          row.appendChild(b);
+        });
+        box.append(h, row);
+        body.appendChild(box);
+      }
+      bd.hidden = false;
+      md.hidden = false;
     },
 
     recordPreferences() {
@@ -1533,20 +1895,23 @@
       await this.renderLibraryCards();
     },
 
-    updateMediaSession() {
+    updateMediaSession(artworkUrl) {
       if (!("mediaSession" in navigator) || !this.activeUnpacked) return;
       const audio = document.getElementById("pwa-audio");
       try {
         const ch = this.activeUnpacked.chapter;
-        navigator.mediaSession.metadata = new MediaMetadata({
-          title: `Ch.${ch.chapter_number} · ${ch.chapter_title || ""}`,
-          artist: ch.book_title || "AKI Reader",
-          album: "AKI Cloud PWA V41.0 GRAND UPGRADE"
-        });
+        const art = artworkUrl || (document.getElementById("pwa-listen-img")?.src || "");
+        const meta = {
+          title: nfc(`Ch.${ch.chapter_number} · ${ch.chapter_title || ""}`),
+          artist: nfc(ch.book_title || "AKI Reader"),
+          album: "AKI Cloud PWA V42.0 LIVE-SYNC"
+        };
+        if (art) meta.artwork = [{ src: art, sizes: "512x512", type: "image/webp" }];
+        navigator.mediaSession.metadata = new MediaMetadata(meta);
         navigator.mediaSession.setActionHandler("play", () => audio && audio.play().catch(() => {}));
         navigator.mediaSession.setActionHandler("pause", () => audio && audio.pause());
-        navigator.mediaSession.setActionHandler("seekbackward", () => { if (audio) audio.currentTime = Math.max(0, audio.currentTime - 15); });
-        navigator.mediaSession.setActionHandler("seekforward", () => { if (audio) audio.currentTime = Math.min(audio.duration || 99999, audio.currentTime + 30); });
+        navigator.mediaSession.setActionHandler("seekbackward", () => { if (audio) { audio.currentTime = Math.max(0, audio.currentTime - 15); this.syncLineHighlight(audio.currentTime, true); } });
+        navigator.mediaSession.setActionHandler("seekforward", () => { if (audio) { audio.currentTime = Math.min(audio.duration || 99999, audio.currentTime + 30); this.syncLineHighlight(audio.currentTime, true); } });
       } catch (_) {}
     }
   };
