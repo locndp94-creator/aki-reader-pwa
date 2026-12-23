@@ -9,6 +9,17 @@
   const decoder = new TextDecoder("utf-8");
   const OPFS_ROOT_FOLDER = "aki_v40_opfs_chapters";
 
+  function nfcDeep(val) {
+    if (typeof val === "string") return val.normalize("NFC");
+    if (Array.isArray(val)) return val.map(nfcDeep);
+    if (val && typeof val === "object") {
+      const out = {};
+      for (const k of Object.keys(val)) out[k] = nfcDeep(val[k]);
+      return out;
+    }
+    return val;
+  }
+
   function sanitizeKey(key) {
     return String(key || "ch_default").replace(/[^a-zA-Z0-9._-]+/g, "_").slice(0, 96);
   }
@@ -43,7 +54,7 @@
       const chDir = await opfsRoot.getDirectoryHandle(safeKey, { create: false });
       const metaHandle = await chDir.getFileHandle("chapter.json", { create: false });
       const metaFile = await metaHandle.getFile();
-      const chapter = JSON.parse(await metaFile.text());
+      const chapter = nfcDeep(JSON.parse(await metaFile.text()));
 
       let audioBlobUrl = "";
       const audioName = (chapter.audio_file || "audio.m4a").replace(/\//g, "__");
@@ -251,7 +262,7 @@
     // Fallback Blob path (still streamed via fflate, zero retained archive buffer)
     const metaBlob = fallbackBlobs.get("chapter.json");
     if (!metaBlob) throw new Error(".akichap missing chapter.json");
-    const chapter = JSON.parse(await metaBlob.text());
+    const chapter = nfcDeep(JSON.parse(await metaBlob.text()));
 
     let audioBlobUrl = "";
     const audioBlob = fallbackBlobs.get(chapter.audio_file || "audio.m4a");

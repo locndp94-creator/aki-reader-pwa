@@ -1,0 +1,4 @@
+AKI Reader V41.0 Self-Hosted Vietnamese Publishing Fonts
+Families: Literata, Lora, Noto Serif, Be Vietnam Pro
+License: SIL Open Font License 1.1 (OFL-1.1) — https://scripts.sil.org/OFL
+Subsets: vietnamese, latin-ext, latin (WOFF2 with full OpenType mark/mkmk Vietnamese diacritics)

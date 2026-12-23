@@ -6,10 +6,11 @@
   <meta name="theme-color" content="#0c1017">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
-  <title>AKI Reader Cloud · V40.0 FINAL FREEZE</title>
+  <title>AKI Reader Cloud · V41.0 GRAND UPGRADE</title>
   <link rel="manifest" href="./manifest.webmanifest">
   <link rel="icon" href="./icon.svg" type="image/svg+xml">
   <link rel="apple-touch-icon" href="./icon-192.png">
+  <link rel="stylesheet" href="./fonts/v41_fonts.css">
   <link rel="stylesheet" href="./styles.css">
 </head>
 <body>
@@ -17,7 +18,7 @@
     <header class="pwa-topbar">
       <div class="pwa-brand">
         <span class="brand-mark">AKI</span>
-        <span class="brand-text">Cloud PWA <small>V40.0</small></span>
+        <span class="brand-text">Cloud PWA <small>V41.0</small></span>
         <span class="net-pill" id="pwa-net-pill">Sẵn sàng</span>
       </div>
       <nav class="pwa-nav" aria-label="Điều hướng Cloud PWA">
@@ -25,6 +26,7 @@
         <button type="button" class="nav-tab" data-tab="read">Đọc</button>
         <button type="button" class="nav-tab" data-tab="listen">Nghe</button>
         <button type="button" class="nav-tab" data-tab="cinema">Cinema</button>
+        <button type="button" class="nav-tab" data-tab="codex">Bách khoa</button>
         <button type="button" class="nav-tab" data-tab="cloud">Drive &amp; Offline</button>
       </nav>
       <div class="pwa-actions">
@@ -67,11 +69,17 @@
         <div class="reader-toolbar">
           <strong id="pwa-read-title">Chưa mở chương</strong>
           <div class="toolbar-right">
+            <select id="pwa-font-select" class="pwa-select" aria-label="Chọn font tiếng Việt">
+              <option value="literata" selected>Literata</option>
+              <option value="lora">Lora</option>
+              <option value="noto-serif">Noto Serif</option>
+              <option value="be-vietnam-pro">Be Vietnam Pro</option>
+            </select>
+            <button type="button" class="btn btn-ghost btn-sm" id="btn-pwa-align" title="Đổi căn lề Trái / Đều">≡ Trái</button>
             <button type="button" class="btn btn-ghost btn-sm" id="btn-pwa-font-dec">A−</button>
             <button type="button" class="btn btn-ghost btn-sm" id="btn-pwa-font-inc">A+</button>
-            <button type="button" class="btn btn-ghost btn-sm" id="btn-pwa-font-family">Serif/Sans</button>
             <button type="button" class="btn btn-ghost btn-sm" id="btn-pwa-bookmark">🔖 Lưu dấu</button>
-            <button type="button" class="btn btn-ghost btn-sm" id="btn-pwa-zen">🧘 Tập trung</button>
+            <button type="button" class="btn btn-ghost btn-sm" id="btn-pwa-zen">🧘</button>
             <button type="button" class="btn btn-subtle btn-sm" id="btn-pwa-to-listen">🎧 Nghe</button>
             <button type="button" class="btn btn-subtle btn-sm" id="btn-pwa-to-cinema">🎬 Cinema</button>
           </div>
@@ -166,13 +174,42 @@
             <button type="button" class="cinema-arrow" id="btn-pwa-next-panel" aria-label="Khung sau">›</button>
           </div>
           <div class="cinema-sub">
-            <span class="voice-chip inline" id="pwa-cinema-speaker">Piper Ngọc Ngạn</span>
+            <div class="pwa-sub-top">
+              <span class="voice-chip inline" id="pwa-cinema-speaker">🎙 Người dẫn chuyện · Piper Ngọc Ngạn</span>
+              <div class="pwa-fidelity-strip" aria-label="Đánh giá độ khớp tranh với truyện">
+                <button type="button" class="btn btn-ghost btn-sm" data-pwa-fidelity="match">👍 Khớp</button>
+                <button type="button" class="btn btn-ghost btn-sm" data-pwa-fidelity="mismatch">⚠ Lệch</button>
+                <button type="button" class="btn btn-ghost btn-sm" data-pwa-fidelity="art_defect">🖼 Lỗi tranh</button>
+              </div>
+            </div>
             <p id="pwa-cinema-text">Mở một chương `.akichap` để xem tranh Cinema đồng bộ.</p>
           </div>
         </div>
       </section>
 
-      <!-- 5. DRIVE & OFFLINE SETTINGS -->
+      <!-- 5. BÁCH KHOA TRUYỆN (STORY CODEX · ANTI-SPOILER · WORKS OFFLINE WHEN PC IS OFF) -->
+      <section class="pwa-view" id="pwa-view-codex" data-view="codex" hidden>
+        <div class="container">
+          <div class="settings-card">
+            <h3>📖 Bách Khoa Truyện (Story Codex · 0% Spoiler)</h3>
+            <p class="muted" id="pwa-codex-pill">Khóa chống spoiler theo đúng chương đang đọc — hoạt động cả khi tắt PC.</p>
+            <div class="hero-btns" style="margin-top:8px">
+              <button type="button" class="btn btn-primary btn-sm" data-pwa-codex-tab="characters">🎭 Nhân vật</button>
+              <button type="button" class="btn btn-secondary btn-sm" data-pwa-codex-tab="world">🌏 Thế giới</button>
+              <button type="button" class="btn btn-secondary btn-sm" data-pwa-codex-tab="arcs">🗺 Cốt truyện</button>
+            </div>
+          </div>
+          <div id="pwa-codex-characters" class="pwa-codex-pane">
+            <input type="search" id="pwa-codex-search" class="pwa-input" placeholder="Tìm nhân vật, biệt hiệu, phe phái…" style="margin-bottom:10px">
+            <div id="pwa-codex-rel-graph" class="pwa-rel-graph"></div>
+            <div id="pwa-codex-char-grid" class="pwa-codex-grid"></div>
+          </div>
+          <div id="pwa-codex-world" class="pwa-codex-pane" hidden></div>
+          <div id="pwa-codex-arcs" class="pwa-codex-pane" hidden></div>
+        </div>
+      </section>
+
+      <!-- 6. DRIVE & OFFLINE SETTINGS -->
       <section class="pwa-view" id="pwa-view-cloud" data-view="cloud" hidden>
         <div class="container">
           <div class="settings-card">
@@ -207,6 +244,7 @@
       <button type="button" class="mob-tab" data-tab="read"><span>📖</span><small>Đọc</small></button>
       <button type="button" class="mob-tab" data-tab="listen"><span>🎧</span><small>Nghe</small></button>
       <button type="button" class="mob-tab" data-tab="cinema"><span>🎬</span><small>Cinema</small></button>
+      <button type="button" class="mob-tab" data-tab="codex"><span>🧭</span><small>Bách khoa</small></button>
       <button type="button" class="mob-tab" data-tab="cloud"><span>☁</span><small>Drive</small></button>
     </nav>
   </div>

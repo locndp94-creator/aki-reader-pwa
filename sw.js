@@ -1,9 +1,16 @@
-/* AKI Reader V40.0 FINAL FREEZE Cloud PWA Service Worker — Offline Shell + fflate + OPFS + CC0 Ambient */
-const SHELL_CACHE = "aki-pwa-shell-v400";
+/* AKI Reader V41.0 GRAND UPGRADE Cloud PWA Service Worker — Offline Shell + Vietnamese WOFF2 Fonts + fflate + OPFS + Codex */
+const SHELL_CACHE = "aki-pwa-shell-v410";
 const SHELL_ASSETS = [
   "./",
   "./index.html",
   "./styles.css",
+  "./fonts/v41_fonts.css",
+  "./fonts/literata-400-700-normal-vietnamese.woff2",
+  "./fonts/literata-400-700-normal-latin.woff2",
+  "./fonts/be-vietnam-pro-400-normal-vietnamese.woff2",
+  "./fonts/be-vietnam-pro-400-normal-latin.woff2",
+  "./fonts/be-vietnam-pro-600-normal-vietnamese.woff2",
+  "./fonts/be-vietnam-pro-700-normal-vietnamese.woff2",
   "./vendor/fflate.umd.js",
   "./v40_webgl_depth.js",
   "./zip_reader.js",
