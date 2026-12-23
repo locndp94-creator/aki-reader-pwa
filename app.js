@@ -1,4 +1,4 @@
-/* AKI Reader Cloud V38.0 PWA — Google Drive 5TB (drive.file) + CacheStorage Offline + 3-Device Sync */
+/* AKI Reader Cloud V38.3 FINAL PWA — Google Drive 5TB (drive.file) + CacheStorage Offline + 3-Device Sync */
 (function () {
   "use strict";
 
@@ -123,7 +123,7 @@
           if (elR) elR.value = this.cfg.relayUrl;
         }
         if (pub.app_name) {
-          document.title = `${pub.app_name} Cloud · V38.2 PWA`;
+          document.title = `${pub.app_name} Cloud · V38.3 FINAL`;
         }
         const sub = document.getElementById("pwa-hero-sub");
         if (sub && this.cfg.clientId) {
@@ -262,7 +262,7 @@
         if (!f) return;
         try {
           const buf = await f.arrayBuffer();
-          if (this.activeUnpacked) this.activeUnpacked.revokeAll();
+          this.releaseActiveMedia();
           const unpacked = await window.AkiZipReader.unpackAkiChap(buf);
           this.activeUnpacked = unpacked;
           this._lastRawBuffer = buf;
@@ -289,11 +289,14 @@
       const audio = document.getElementById("pwa-audio");
       const seek = document.getElementById("pwa-seek");
       const btnPlay = document.getElementById("btn-pwa-play");
-      btnPlay.addEventListener("click", async () => {
-        if (!audio.src) return;
+      const btnCinemaPlay = document.getElementById("btn-pwa-cinema-play");
+      const togglePlay = async () => {
+        if (!audio.src) { this.toast("Hãy mở một chương trước khi phát."); return; }
         if (audio.paused) { await audio.play().catch(() => {}); }
         else { audio.pause(); }
-      });
+      };
+      btnPlay.addEventListener("click", togglePlay);
+      btnCinemaPlay?.addEventListener("click", togglePlay);
       document.getElementById("btn-pwa-rew").addEventListener("click", () => {
         audio.currentTime = Math.max(0, (audio.currentTime || 0) - 15);
         this.recordProgress(true);
@@ -326,10 +329,20 @@
           if (rewound) this.recordProgress(true);
         }
       });
-      audio.addEventListener("play", () => { btnPlay.textContent = "⏸"; this.updateMediaSession(); });
-      audio.addEventListener("pause", () => { btnPlay.textContent = "▶"; this.recordProgress(false); this.syncProgress("pause"); });
+      audio.addEventListener("play", () => {
+        btnPlay.textContent = "⏸";
+        if (btnCinemaPlay) btnCinemaPlay.textContent = "⏸ Dừng";
+        this.updateMediaSession();
+      });
+      audio.addEventListener("pause", () => {
+        btnPlay.textContent = "▶";
+        if (btnCinemaPlay) btnCinemaPlay.textContent = "▶ Phát";
+        this.recordProgress(false);
+        this.syncProgress("pause");
+      });
       audio.addEventListener("ended", async () => {
         btnPlay.textContent = "▶";
+        if (btnCinemaPlay) btnCinemaPlay.textContent = "▶ Phát";
         if (this.sleepUntilChapterEnd) {
           this.sleepUntilChapterEnd = false;
           document.getElementById("pwa-sleep").value = "0";
@@ -373,14 +386,29 @@
         this.syncProgress("pagehide");
       });
 
-      document.getElementById("btn-jump-other-device").addEventListener("click", () => {
+      document.getElementById("btn-jump-other-device").addEventListener("click", async () => {
         const cp = this._otherDeviceCheckpoint;
         if (!cp) return;
+        const needOpen = !this.activeChapterMeta || Number(this.activeChapterMeta.chapter.chapter_number) !== Number(cp.chapter_number);
+        if (needOpen && this.libraryIndex && Array.isArray(this.libraryIndex.books)) {
+          let targetBook = null, targetCh = null;
+          for (const b of this.libraryIndex.books) {
+            const found = (b.chapters || []).find((c) => Number(c.chapter_number) === Number(cp.chapter_number));
+            if (found) { targetBook = b; targetCh = found; break; }
+          }
+          if (targetBook && targetCh) {
+            await this.openAkiChap(targetBook, targetCh, "listen");
+          }
+        }
         const audioEl = document.getElementById("pwa-audio");
         if (audioEl && audioEl.src) {
-          audioEl.currentTime = Number(cp.current_sec || 0);
-          this.switchTab("listen");
-          this.toast(`Đã quay lại mốc ${fmtTime(cp.current_sec)} từ ${cp.device_name}`);
+          const applySeek = () => {
+            audioEl.currentTime = Number(cp.current_sec || 0);
+            this.switchTab("listen");
+            this.toast(`Đã quay lại Ch.${cp.chapter_number} (${fmtTime(cp.current_sec)}) từ ${cp.device_name}`);
+          };
+          if (audioEl.readyState >= 1) applySeek();
+          else audioEl.addEventListener("loadedmetadata", applySeek, { once: true });
         }
       });
     },
@@ -436,15 +464,36 @@
       return (data.files && data.files[0]) || null;
     },
 
+    releaseActiveMedia() {
+      const audio = document.getElementById("pwa-audio");
+      if (audio) {
+        audio.pause();
+        audio.removeAttribute("src");
+        audio.load();
+      }
+      const lImg = document.getElementById("pwa-listen-img");
+      const cImg = document.getElementById("pwa-cinema-img");
+      if (lImg) lImg.src = "./icon.svg";
+      if (cImg) cImg.src = "./icon.svg";
+      if (this.activeUnpacked) {
+        this.activeUnpacked.revokeAll();
+        this.activeUnpacked = null;
+      }
+      this._lastRawBuffer = null;
+    },
+
     async loadLibraryIndex() {
       const pill = document.getElementById("pwa-net-pill");
       let idx = null;
+      let authExpired = false;
       try {
         if (this.accessToken) {
           const f = await this.findDriveFileByName("library_index.json");
           if (f && f.id) {
             const resp = await this.driveFetch(`/drive/v3/files/${encodeURIComponent(f.id)}?alt=media`);
-            if (resp.ok) {
+            if (resp.status === 401) {
+              authExpired = true;
+            } else if (resp.ok) {
               idx = await resp.json();
               const cache = await caches.open(AKICHAP_CACHE);
               await cache.put("./_offline/library_index.json", new Response(JSON.stringify(idx), { headers: { "Content-Type": "application/json" } }));
@@ -452,7 +501,14 @@
             }
           }
         }
-      } catch (_) {}
+      } catch (err) {
+        if (String(err && err.message || "").includes("401")) authExpired = true;
+      }
+
+      if (authExpired) {
+        this.accessToken = "";
+        this.toast("Phiên Google Drive đã hết hạn — hãy bấm Kết nối Google Drive lại.");
+      }
 
       if (!idx) {
         try {
@@ -467,7 +523,18 @@
 
       if (idx) {
         this.libraryIndex = idx;
-        this.renderLibraryCards();
+        await this.renderLibraryCards();
+        const savedBook = idx.books && idx.books[0] && this.progressDoc.books && this.progressDoc.books[idx.books[0].book_id];
+        if (savedBook) this.renderOtherDeviceBanner(savedBook);
+      } else {
+        const grid = document.getElementById("pwa-chapter-grid");
+        if (grid) {
+          grid.innerHTML = "";
+          const em = document.createElement("div");
+          em.className = "muted";
+          em.textContent = "Bấm \"☁ Kết nối Google Drive\" để tải thư viện 31 chương, hoặc \"📂 Mở tệp .akichap\" trực tiếp không cần mạng.";
+          grid.appendChild(em);
+        }
       }
     },
 
@@ -513,6 +580,12 @@
           grid.appendChild(card);
         }
       }
+      if (!grid.childNodes.length) {
+        const em = document.createElement("div");
+        em.className = "muted";
+        em.textContent = "Không tìm thấy chương khớp từ khóa.";
+        grid.appendChild(em);
+      }
     },
 
     async fetchAkiChapBuffer(book, ch) {
@@ -538,14 +611,16 @@
       this.toast(`Đang mở Ch.${ch.chapter_number} (.akichap)…`);
       try {
         const { buffer, fromCache, cacheKey } = await this.fetchAkiChapBuffer(book, ch);
-        this._lastRawBuffer = buffer;
+        this.releaseActiveMedia();
+        this._lastRawBuffer = fromCache ? null : buffer;
         this._lastCacheKey = cacheKey;
         this.activeChapterMeta = { book_id: book.book_id, book_title: book.title, chapter: ch };
 
-        if (this.activeUnpacked) this.activeUnpacked.revokeAll();
         const unpacked = await window.AkiZipReader.unpackAkiChap(buffer);
         this.activeUnpacked = unpacked;
         this.renderUnpackedChapter(unpacked);
+        const btnOff = document.getElementById("btn-save-offline");
+        if (btnOff) btnOff.textContent = fromCache ? "✓ Đã lưu trong Cache Offline" : "⬇ Lưu offline chương này (~20 MB)";
 
         // Restore synced progress if same book & chapter
         const saved = this.progressDoc.books && this.progressDoc.books[book.book_id];
@@ -570,7 +645,10 @@
       document.getElementById("pwa-read-heading").textContent = ch.chapter_title || `Chương ${ch.chapter_number}`;
       const body = document.getElementById("pwa-read-body");
       body.innerHTML = "";
-      (ch.paragraphs || []).forEach((line) => {
+      const paras = Array.isArray(ch.paragraphs) ? ch.paragraphs.slice() : [];
+      const headNorm = String(ch.chapter_title || "").trim().toLowerCase();
+      if (paras.length > 1 && String(paras[0] || "").trim().toLowerCase() === headNorm) paras.shift();
+      paras.forEach((line) => {
         const p = document.createElement("p");
         p.textContent = line;
         body.appendChild(p);
@@ -646,20 +724,37 @@
       const kList = document.getElementById("pwa-karaoke-list");
       kList.querySelectorAll(".k-line.is-active").forEach((el) => el.classList.remove("is-active"));
       const curEl = kList.querySelector(`.k-line[data-idx="${found}"]`);
-      if (curEl) curEl.classList.add("is-active");
+      if (curEl) {
+        curEl.classList.add("is-active");
+        const listenView = document.getElementById("pwa-view-listen");
+        if (listenView && !listenView.hidden) {
+          curEl.scrollIntoView({ block: "nearest", behavior: "smooth" });
+        }
+      }
       if (lt.panel_index) this.showPanel(Number(lt.panel_index) - 1);
     },
 
     async saveActiveChapterOffline() {
-      if (!this._lastRawBuffer || !this._lastCacheKey) {
+      if (!this._lastCacheKey) {
         this.toast("Hãy mở một chương trước khi lưu offline.");
         return;
       }
       const cache = await caches.open(AKICHAP_CACHE);
+      if (await cache.match(this._lastCacheKey)) {
+        this.toast("✓ Chương này đã có sẵn trong CacheStorage Offline.");
+        return;
+      }
+      if (!this._lastRawBuffer) {
+        this.toast("Hãy tải lại chương để lưu vào bộ nhớ Offline.");
+        return;
+      }
       await cache.put(
         this._lastCacheKey,
         new Response(this._lastRawBuffer, { headers: { "Content-Type": "application/zip" } })
       );
+      this._lastRawBuffer = null; // Free ~24 MB RAM immediately after persisting to CacheStorage
+      const btnOff = document.getElementById("btn-save-offline");
+      if (btnOff) btnOff.textContent = "✓ Đã lưu trong Cache Offline";
       this.toast("✓ Đã lưu chương vào CacheStorage Offline! Tắt PC và tắt mạng vẫn nghe mượt.");
       await this.refreshOfflineList();
       await this.renderLibraryCards();
@@ -770,6 +865,23 @@
             headers: { "Content-Type": "application/json" },
             body: JSON.stringify(merged, null, 2)
           });
+        } else {
+          // Create progress_latest.json inside AKI_Reader_Cloud/sync/ if it doesn't exist yet
+          const syncFolder = await this.findDriveFileByName("sync");
+          const boundary = "aki_pwa_prog_boundary_v383";
+          const meta = { name: "progress_latest.json", mimeType: "application/json" };
+          if (syncFolder && syncFolder.id) meta.parents = [syncFolder.id];
+          const body =
+            `--${boundary}\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n` +
+            JSON.stringify(meta) +
+            `\r\n--${boundary}\r\nContent-Type: application/json\r\n\r\n` +
+            JSON.stringify(merged, null, 2) +
+            `\r\n--${boundary}--`;
+          await this.driveFetch("/upload/drive/v3/files?uploadType=multipart&fields=id", {
+            method: "POST",
+            headers: { "Content-Type": `multipart/related; boundary=${boundary}` },
+            body
+          });
         }
         if (this.activeChapterMeta) {
           this.renderOtherDeviceBanner(merged.books[this.activeChapterMeta.book_id]);
@@ -810,7 +922,7 @@
         navigator.mediaSession.metadata = new MediaMetadata({
           title: `Ch.${ch.chapter_number} · ${ch.chapter_title || ""}`,
           artist: ch.book_title || "AKI Reader",
-          album: "AKI Cloud PWA V38.1"
+          album: "AKI Cloud PWA V38.3 FINAL"
         });
         navigator.mediaSession.setActionHandler("play", () => audio && audio.play().catch(() => {}));
         navigator.mediaSession.setActionHandler("pause", () => audio && audio.pause());

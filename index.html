@@ -6,9 +6,10 @@
   <meta name="theme-color" content="#0c1017">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
-  <title>AKI Reader Cloud · V38.0 PWA</title>
+  <title>AKI Reader Cloud · V38.3 FINAL</title>
   <link rel="manifest" href="./manifest.webmanifest">
   <link rel="icon" href="./icon.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="./icon-192.png">
   <link rel="stylesheet" href="./styles.css">
 </head>
 <body>
@@ -16,7 +17,7 @@
     <header class="pwa-topbar">
       <div class="pwa-brand">
         <span class="brand-mark">AKI</span>
-        <span class="brand-text">Cloud PWA <small>V38</small></span>
+        <span class="brand-text">Cloud PWA <small>V38.3</small></span>
         <span class="net-pill" id="pwa-net-pill">Sẵn sàng</span>
       </div>
       <nav class="pwa-nav" aria-label="Điều hướng Cloud PWA">
@@ -133,7 +134,10 @@
         <div class="cinema-wrap">
           <div class="cinema-bar">
             <strong id="pwa-cinema-title">Cinema</strong>
-            <span id="pwa-cinema-counter">0 / 0</span>
+            <div class="toolbar-right">
+              <button type="button" class="btn btn-primary btn-sm" id="btn-pwa-cinema-play">▶ Phát</button>
+              <span id="pwa-cinema-counter">0 / 0</span>
+            </div>
           </div>
           <div class="cinema-frame">
             <button type="button" class="cinema-arrow" id="btn-pwa-prev-panel" aria-label="Khung trước">‹</button>

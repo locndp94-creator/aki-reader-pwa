@@ -1,5 +1,5 @@
-/* AKI Reader V38.0 Cloud PWA Service Worker — Offline Shell + .akichap Cache */
-const SHELL_CACHE = "aki-pwa-shell-v383";
+/* AKI Reader V38.3 FINAL Cloud PWA Service Worker — Offline Shell + .akichap Cache */
+const SHELL_CACHE = "aki-pwa-shell-v384";
 const SHELL_ASSETS = [
   "./",
   "./index.html",
@@ -8,7 +8,9 @@ const SHELL_ASSETS = [
   "./app.js",
   "./pwa_config.json",
   "./manifest.webmanifest",
-  "./icon.svg"
+  "./icon.svg",
+  "./icon-192.png",
+  "./icon-512.png"
 ];
 
 self.addEventListener("install", (event) => {
@@ -34,6 +36,20 @@ self.addEventListener("fetch", (event) => {
   if (req.method !== "GET") return;
   const url = new URL(req.url);
   if (url.origin !== self.location.origin) return;
+
+  // Network-first for pwa_config.json so config updates propagate immediately when online
+  if (url.pathname.endsWith("/pwa_config.json")) {
+    event.respondWith(
+      fetch(req).then((resp) => {
+        if (resp && resp.status === 200) {
+          const copy = resp.clone();
+          caches.open(SHELL_CACHE).then((c) => c.put(req, copy)).catch(() => {});
+        }
+        return resp;
+      }).catch(() => caches.match(req))
+    );
+    return;
+  }
 
   event.respondWith(
     caches.match(req).then((cached) => {
