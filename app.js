@@ -1,0 +1,825 @@
+/* AKI Reader Cloud V38.0 PWA — Google Drive 5TB (drive.file) + CacheStorage Offline + 3-Device Sync */
+(function () {
+  "use strict";
+
+  const AKICHAP_CACHE = "aki-akichap-offline-v1";
+  const DRIVE_SCOPE = "https://www.googleapis.com/auth/drive.file";
+  const THEMES = ["dark", "sepia", "light"];
+
+  function fmtTime(sec) {
+    const s = Math.max(0, Math.floor(Number(sec) || 0));
+    return String(Math.floor(s / 60)).padStart(2, "0") + ":" + String(s % 60).padStart(2, "0");
+  }
+
+  function detectDefaultDevice() {
+    const ua = navigator.userAgent || "";
+    if (/iPhone|iPod/i.test(ua)) return "iPhone-Chrome";
+    if (/Android/i.test(ua)) return "Android-Tablet";
+    return "PC-Browser";
+  }
+
+  function mergeProgressDocs(localDoc, remoteDoc) {
+    const lb = (localDoc && localDoc.books) || {};
+    const rb = (remoteDoc && remoteDoc.books) || {};
+    const ids = Array.from(new Set([...Object.keys(lb), ...Object.keys(rb)])).sort();
+    const outBooks = {};
+    let lastBook = "";
+    let lastTs = -1;
+    ids.forEach((bid) => {
+      const l = lb[bid];
+      const r = rb[bid];
+      if (!l) { outBooks[bid] = Object.assign({}, r); }
+      else if (!r) { outBooks[bid] = Object.assign({}, l); }
+      else {
+        const lTs = Date.parse(l.updated_at || "") || 0;
+        const rTs = Date.parse(r.updated_at || "") || 0;
+        const newer = lTs >= rTs ? Object.assign({}, l) : Object.assign({}, r);
+        const older = lTs >= rTs ? r : l;
+        if (Number(l.chapter_number) === Number(r.chapter_number) && !newer.explicit_seek_back) {
+          newer.current_sec = Math.max(Number(l.current_sec || 0), Number(r.current_sec || 0));
+        }
+        if (older.device_name && older.device_name !== newer.device_name) {
+          newer.previous_device_checkpoint = {
+            device_name: older.device_name,
+            chapter_number: Number(older.chapter_number || 0),
+            current_sec: Number(older.current_sec || 0),
+            updated_at: older.updated_at || ""
+          };
+        }
+        outBooks[bid] = newer;
+      }
+      const ts = Date.parse(outBooks[bid].updated_at || "") || 0;
+      if (ts >= lastTs) { lastTs = ts; lastBook = bid; }
+    });
+    return {
+      schema: "aki.drive.progress.v1",
+      updated_at: new Date().toISOString(),
+      last_book_id: lastBook,
+      books: outBooks
+    };
+  }
+
+  const AkiPWA = {
+    cfg: {
+      deviceName: detectDefaultDevice(),
+      clientId: "",
+      apiBase: "https://www.googleapis.com",
+      relayUrl: "",
+      relaySecret: ""
+    },
+    accessToken: "",
+    libraryIndex: null,
+    activeChapterMeta: null,
+    activeUnpacked: null,
+    activePanelIdx: 0,
+    activeLineIdx: -1,
+    fontSize: 19,
+    fontSerif: true,
+    autoNext: true,
+    sleepUntilChapterEnd: false,
+    sleepTimer: null,
+    progressDoc: { schema: "aki.drive.progress.v1", books: {} },
+    toastTimer: null,
+
+    async start() {
+      this.loadConfig();
+      await this.loadPublicPwaConfig();
+      this.applyTheme(localStorage.getItem("aki_pwa_theme") || "dark");
+      this.registerSW();
+      this.bindUI();
+      this.loadLocalProgress();
+
+      // URL query override for local Mock Drive E2E (?driveApiBase=http://127.0.0.1:PORT&token=mock&device=iPhone-Chrome)
+      const sp = new URLSearchParams(window.location.search);
+      if (sp.get("driveApiBase")) {
+        this.cfg.apiBase = sp.get("driveApiBase").replace(/\/+$/, "");
+        document.getElementById("cfg-api-base").value = this.cfg.apiBase;
+      }
+      if (sp.get("token")) this.accessToken = sp.get("token");
+      if (sp.get("device")) {
+        this.cfg.deviceName = sp.get("device");
+        document.getElementById("cfg-device-name").value = this.cfg.deviceName;
+      }
+
+      await this.refreshOfflineList();
+      await this.loadLibraryIndex();
+      await this.syncProgress("startup");
+    },
+
+    async loadPublicPwaConfig() {
+      try {
+        const resp = await fetch("./pwa_config.json", { cache: "no-cache" });
+        if (!resp.ok) return;
+        const pub = await resp.json();
+        this.publicConfig = pub;
+        if (!this.cfg.clientId && pub.web_client_id) {
+          this.cfg.clientId = String(pub.web_client_id).trim();
+          const el = document.getElementById("cfg-client-id");
+          if (el) el.value = this.cfg.clientId;
+        }
+        if (!this.cfg.relayUrl && pub.relay_url) {
+          this.cfg.relayUrl = String(pub.relay_url).trim();
+          const elR = document.getElementById("cfg-relay-url");
+          if (elR) elR.value = this.cfg.relayUrl;
+        }
+        if (pub.app_name) {
+          document.title = `${pub.app_name} Cloud · V38.2 PWA`;
+        }
+        const sub = document.getElementById("pwa-hero-sub");
+        if (sub && this.cfg.clientId) {
+          sub.textContent = `Đã cấu hình sẵn Google Drive (${this.cfg.deviceName}) · 1 chương = 1 tệp .akichap (WebP + AAC audio.m4a 64 kbps).`;
+        }
+      } catch (_) {}
+    },
+
+    registerSW() {
+      if ("serviceWorker" in navigator) {
+        navigator.serviceWorker.register("./sw.js").catch(() => {});
+      }
+    },
+
+    loadConfig() {
+      try {
+        const saved = JSON.parse(localStorage.getItem("aki_pwa_cfg") || "{}");
+        Object.assign(this.cfg, saved);
+      } catch (_) {}
+      document.getElementById("cfg-device-name").value = this.cfg.deviceName || detectDefaultDevice();
+      document.getElementById("cfg-client-id").value = this.cfg.clientId || "";
+      document.getElementById("cfg-api-base").value = this.cfg.apiBase || "https://www.googleapis.com";
+      document.getElementById("cfg-relay-url").value = this.cfg.relayUrl || "";
+      document.getElementById("cfg-relay-secret").value = this.cfg.relaySecret || "";
+    },
+
+    saveConfig() {
+      this.cfg.deviceName = (document.getElementById("cfg-device-name").value || "").trim() || detectDefaultDevice();
+      this.cfg.clientId = (document.getElementById("cfg-client-id").value || "").trim();
+      this.cfg.apiBase = (document.getElementById("cfg-api-base").value || "https://www.googleapis.com").trim().replace(/\/+$/, "");
+      this.cfg.relayUrl = (document.getElementById("cfg-relay-url").value || "").trim();
+      this.cfg.relaySecret = (document.getElementById("cfg-relay-secret").value || "").trim();
+      localStorage.setItem("aki_pwa_cfg", JSON.stringify(this.cfg));
+      this.toast("Đã lưu cấu hình thiết bị & Drive.");
+    },
+
+    loadLocalProgress() {
+      try {
+        const p = JSON.parse(localStorage.getItem("aki_pwa_progress") || "{}");
+        if (p && p.books) this.progressDoc = p;
+      } catch (_) {}
+    },
+
+    saveLocalProgress() {
+      localStorage.setItem("aki_pwa_progress", JSON.stringify(this.progressDoc));
+    },
+
+    applyTheme(th) {
+      const t = THEMES.includes(th) ? th : "dark";
+      document.documentElement.setAttribute("data-theme", t);
+      localStorage.setItem("aki_pwa_theme", t);
+    },
+
+    toast(msg) {
+      const el = document.getElementById("pwa-toast");
+      if (!el) return;
+      el.textContent = msg;
+      el.hidden = false;
+      window.clearTimeout(this.toastTimer);
+      this.toastTimer = window.setTimeout(() => { el.hidden = true; }, 3000);
+    },
+
+    switchTab(tab) {
+      document.querySelectorAll(".pwa-view").forEach((v) => {
+        const on = v.getAttribute("data-view") === tab;
+        v.hidden = !on;
+        v.classList.toggle("is-active", on);
+      });
+      document.querySelectorAll("[data-tab]").forEach((b) => {
+        b.classList.toggle("is-active", b.getAttribute("data-tab") === tab);
+      });
+      if (tab === "cloud") this.refreshOfflineList();
+    },
+
+    bindUI() {
+      document.querySelectorAll("[data-tab]").forEach((b) => {
+        b.addEventListener("click", () => this.switchTab(b.getAttribute("data-tab")));
+      });
+      document.getElementById("btn-pwa-theme").addEventListener("click", () => {
+        const cur = document.documentElement.getAttribute("data-theme") || "dark";
+        this.applyTheme(THEMES[(THEMES.indexOf(cur) + 1) % THEMES.length]);
+      });
+      document.getElementById("btn-pwa-font-dec").addEventListener("click", () => {
+        this.fontSize = Math.max(15, this.fontSize - 1);
+        document.documentElement.style.setProperty("--font-size", this.fontSize + "px");
+      });
+      document.getElementById("btn-pwa-font-inc").addEventListener("click", () => {
+        this.fontSize = Math.min(28, this.fontSize + 1);
+        document.documentElement.style.setProperty("--font-size", this.fontSize + "px");
+      });
+      document.getElementById("btn-pwa-font-family")?.addEventListener("click", () => {
+        this.fontSerif = !this.fontSerif;
+        document.documentElement.style.setProperty("--read-family", this.fontSerif ? 'Georgia, "Times New Roman", serif' : 'system-ui, -apple-system, "Segoe UI", sans-serif');
+      });
+      window.addEventListener("scroll", () => {
+        const bar = document.getElementById("pwa-read-progress");
+        const readView = document.getElementById("pwa-view-read");
+        if (!bar || !readView || readView.hidden) return;
+        const h = document.documentElement.scrollHeight - window.innerHeight;
+        const pct = h > 0 ? Math.max(0, Math.min(100, (window.scrollY / h) * 100)) : 0;
+        bar.style.width = pct.toFixed(1) + "%";
+      }, { passive: true });
+
+      const btnAutoNext = document.getElementById("btn-pwa-autonext");
+      btnAutoNext?.addEventListener("click", () => {
+        this.autoNext = !this.autoNext;
+        btnAutoNext.classList.toggle("is-active", this.autoNext);
+        this.toast(this.autoNext ? "Đã bật Tự động chuyển chương." : "Đã tắt Tự động chuyển chương.");
+      });
+
+      // Touch swipe left/right in Cinema mode for iPhone & Tablet Android
+      const cinemaFrame = document.querySelector(".cinema-frame");
+      let touchStartX = 0;
+      cinemaFrame?.addEventListener("touchstart", (ev) => {
+        if (ev.touches && ev.touches[0]) touchStartX = ev.touches[0].clientX;
+      }, { passive: true });
+      cinemaFrame?.addEventListener("touchend", (ev) => {
+        if (!ev.changedTouches || !ev.changedTouches[0]) return;
+        const dx = ev.changedTouches[0].clientX - touchStartX;
+        if (Math.abs(dx) >= 48) {
+          this.showPanel(this.activePanelIdx + (dx < 0 ? 1 : -1));
+        }
+      }, { passive: true });
+      document.getElementById("btn-pwa-to-listen").addEventListener("click", () => this.switchTab("listen"));
+      document.getElementById("btn-pwa-to-cinema").addEventListener("click", () => this.switchTab("cinema"));
+
+      document.getElementById("btn-connect-drive").addEventListener("click", () => this.connectGoogleDrive());
+      document.getElementById("btn-refresh-library").addEventListener("click", () => this.loadLibraryIndex());
+      document.getElementById("pwa-ch-search")?.addEventListener("input", () => this.renderLibraryCards());
+      document.getElementById("btn-cache-all-offline")?.addEventListener("click", () => this.cacheAllChaptersOffline());
+
+      const localInp = document.getElementById("input-local-akichap");
+      document.getElementById("btn-open-local-akichap")?.addEventListener("click", () => localInp?.click());
+      localInp?.addEventListener("change", async () => {
+        const f = localInp.files && localInp.files[0];
+        if (!f) return;
+        try {
+          const buf = await f.arrayBuffer();
+          if (this.activeUnpacked) this.activeUnpacked.revokeAll();
+          const unpacked = await window.AkiZipReader.unpackAkiChap(buf);
+          this.activeUnpacked = unpacked;
+          this._lastRawBuffer = buf;
+          const ch = unpacked.chapter;
+          this._lastCacheKey = `./_offline/${ch.book_id || "local"}/ch_${ch.chapter_number || 1}.akichap`;
+          this.activeChapterMeta = { book_id: ch.book_id || "local", book_title: ch.book_title || f.name, chapter: ch };
+          this.renderUnpackedChapter(unpacked);
+          this.switchTab("listen");
+          this.toast(`✓ Đã mở tệp cục bộ ${f.name} (Offline)!`);
+        } catch (e) {
+          this.toast("Lỗi mở .akichap cục bộ: " + e.message);
+        } finally {
+          localInp.value = "";
+        }
+      });
+      document.getElementById("btn-save-cfg").addEventListener("click", () => this.saveConfig());
+      document.getElementById("btn-sync-progress-now").addEventListener("click", () => this.syncProgress("manual"));
+      document.getElementById("btn-save-offline").addEventListener("click", () => this.saveActiveChapterOffline());
+
+      document.getElementById("btn-pwa-prev-panel").addEventListener("click", () => this.showPanel(this.activePanelIdx - 1));
+      document.getElementById("btn-pwa-next-panel").addEventListener("click", () => this.showPanel(this.activePanelIdx + 1));
+
+      // Audio controls
+      const audio = document.getElementById("pwa-audio");
+      const seek = document.getElementById("pwa-seek");
+      const btnPlay = document.getElementById("btn-pwa-play");
+      btnPlay.addEventListener("click", async () => {
+        if (!audio.src) return;
+        if (audio.paused) { await audio.play().catch(() => {}); }
+        else { audio.pause(); }
+      });
+      document.getElementById("btn-pwa-rew").addEventListener("click", () => {
+        audio.currentTime = Math.max(0, (audio.currentTime || 0) - 15);
+        this.recordProgress(true);
+      });
+      document.getElementById("btn-pwa-fwd").addEventListener("click", () => {
+        audio.currentTime = Math.min(audio.duration || 99999, (audio.currentTime || 0) + 30);
+      });
+      document.getElementById("pwa-speed").addEventListener("change", (e) => {
+        audio.playbackRate = Number(e.target.value) || 1;
+      });
+      document.getElementById("pwa-sleep").addEventListener("change", (e) => {
+        window.clearTimeout(this.sleepTimer);
+        this.sleepUntilChapterEnd = false;
+        if (e.target.value === "chapter") {
+          this.sleepUntilChapterEnd = true;
+          this.toast("Đã hẹn dừng khi hết chương này.");
+          return;
+        }
+        const mins = Number(e.target.value) || 0;
+        if (mins > 0) {
+          this.sleepTimer = window.setTimeout(() => audio.pause(), mins * 60000);
+          this.toast(`Đã hẹn giờ ngủ sau ${mins} phút.`);
+        }
+      });
+      seek.addEventListener("input", () => {
+        if (audio.duration) {
+          const next = (Number(seek.value) / 100) * audio.duration;
+          const rewound = next + 5 < audio.currentTime;
+          audio.currentTime = next;
+          if (rewound) this.recordProgress(true);
+        }
+      });
+      audio.addEventListener("play", () => { btnPlay.textContent = "⏸"; this.updateMediaSession(); });
+      audio.addEventListener("pause", () => { btnPlay.textContent = "▶"; this.recordProgress(false); this.syncProgress("pause"); });
+      audio.addEventListener("ended", async () => {
+        btnPlay.textContent = "▶";
+        if (this.sleepUntilChapterEnd) {
+          this.sleepUntilChapterEnd = false;
+          document.getElementById("pwa-sleep").value = "0";
+          this.toast("Đã dừng theo hẹn giờ hết chương.");
+          return;
+        }
+        if (this.autoNext && this.activeChapterMeta && this.libraryIndex) {
+          const b = (this.libraryIndex.books || []).find((x) => x.book_id === this.activeChapterMeta.book_id);
+          if (b && Array.isArray(b.chapters)) {
+            const curNum = Number(this.activeChapterMeta.chapter.chapter_number);
+            const nextCh = b.chapters.find((c) => Number(c.chapter_number) > curNum);
+            if (nextCh) {
+              this.toast(`⏭ Tự chuyển sang Ch.${nextCh.chapter_number}…`);
+              await this.openAkiChap(b, nextCh, "listen");
+              audio.play().catch(() => {});
+            }
+          }
+        }
+      });
+      audio.addEventListener("loadedmetadata", () => { document.getElementById("pwa-dur").textContent = fmtTime(audio.duration); });
+      audio.addEventListener("timeupdate", () => {
+        const cur = Number(audio.currentTime || 0);
+        const dur = Number(audio.duration || 0);
+        document.getElementById("pwa-cur").textContent = fmtTime(cur);
+        if (dur > 0) {
+          seek.value = String((cur / dur) * 100);
+          document.getElementById("pwa-dur").textContent = fmtTime(dur);
+        }
+        this.syncLineHighlight(cur);
+      });
+
+      // Event-driven progress sync on visibilitychange & pagehide
+      document.addEventListener("visibilitychange", () => {
+        if (document.visibilityState === "hidden") {
+          this.recordProgress(false);
+          this.syncProgress("visibilitychange");
+        }
+      });
+      window.addEventListener("pagehide", () => {
+        this.recordProgress(false);
+        this.syncProgress("pagehide");
+      });
+
+      document.getElementById("btn-jump-other-device").addEventListener("click", () => {
+        const cp = this._otherDeviceCheckpoint;
+        if (!cp) return;
+        const audioEl = document.getElementById("pwa-audio");
+        if (audioEl && audioEl.src) {
+          audioEl.currentTime = Number(cp.current_sec || 0);
+          this.switchTab("listen");
+          this.toast(`Đã quay lại mốc ${fmtTime(cp.current_sec)} từ ${cp.device_name}`);
+        }
+      });
+    },
+
+    async connectGoogleDrive() {
+      if (this.cfg.apiBase !== "https://www.googleapis.com") {
+        this.accessToken = this.accessToken || "mock-token";
+        await this.loadLibraryIndex();
+        return;
+      }
+      if (!this.cfg.clientId) {
+        this.switchTab("cloud");
+        this.toast("Hãy nhập Google OAuth Client ID (scope drive.file) trước.");
+        return;
+      }
+      if (!window.google || !window.google.accounts || !window.google.accounts.oauth2) {
+        await new Promise((resolve, reject) => {
+          const s = document.createElement("script");
+          s.src = "https://accounts.google.com/gsi/client";
+          s.onload = resolve;
+          s.onerror = () => reject(new Error("Không tải được Google Identity Services"));
+          document.head.appendChild(s);
+        }).catch((e) => this.toast(e.message));
+      }
+      if (window.google && window.google.accounts && window.google.accounts.oauth2) {
+        const tc = window.google.accounts.oauth2.initTokenClient({
+          client_id: this.cfg.clientId,
+          scope: DRIVE_SCOPE,
+          callback: async (resp) => {
+            if (resp && resp.access_token) {
+              this.accessToken = resp.access_token;
+              this.toast("✓ Đã kết nối Google Drive 5TB (scope drive.file)!");
+              await this.loadLibraryIndex();
+              await this.syncProgress("login");
+            }
+          }
+        });
+        tc.requestAccessToken();
+      }
+    },
+
+    async driveFetch(path, opts) {
+      const headers = Object.assign({}, (opts && opts.headers) || {});
+      if (this.accessToken) headers["Authorization"] = "Bearer " + this.accessToken;
+      return fetch(this.cfg.apiBase + path, Object.assign({}, opts, { headers }));
+    },
+
+    async findDriveFileByName(name) {
+      const q = encodeURIComponent(`name='${name}' and trashed=false`);
+      const r = await this.driveFetch(`/drive/v3/files?q=${q}&fields=files(id,name,appProperties)`);
+      if (!r.ok) throw new Error("Drive list HTTP " + r.status);
+      const data = await r.json();
+      return (data.files && data.files[0]) || null;
+    },
+
+    async loadLibraryIndex() {
+      const pill = document.getElementById("pwa-net-pill");
+      let idx = null;
+      try {
+        if (this.accessToken) {
+          const f = await this.findDriveFileByName("library_index.json");
+          if (f && f.id) {
+            const resp = await this.driveFetch(`/drive/v3/files/${encodeURIComponent(f.id)}?alt=media`);
+            if (resp.ok) {
+              idx = await resp.json();
+              const cache = await caches.open(AKICHAP_CACHE);
+              await cache.put("./_offline/library_index.json", new Response(JSON.stringify(idx), { headers: { "Content-Type": "application/json" } }));
+              if (pill) pill.textContent = "☁ Drive Online";
+            }
+          }
+        }
+      } catch (_) {}
+
+      if (!idx) {
+        try {
+          const cache = await caches.open(AKICHAP_CACHE);
+          const cached = await cache.match("./_offline/library_index.json");
+          if (cached) {
+            idx = await cached.json();
+            if (pill) pill.textContent = "✈ Chế độ Offline";
+          }
+        } catch (_) {}
+      }
+
+      if (idx) {
+        this.libraryIndex = idx;
+        this.renderLibraryCards();
+      }
+    },
+
+    async renderLibraryCards() {
+      const grid = document.getElementById("pwa-chapter-grid");
+      if (!grid || !this.libraryIndex) return;
+      const q = (document.getElementById("pwa-ch-search")?.value || "").trim().toLowerCase();
+      const cache = await caches.open(AKICHAP_CACHE);
+      grid.innerHTML = "";
+      const books = this.libraryIndex.books || [];
+      if (books.length > 0) {
+        document.getElementById("pwa-hero-title").textContent = books[0].title || "Thư viện AKI Cloud";
+      }
+      for (const b of books) {
+        for (const ch of (b.chapters || [])) {
+          const hay = `${b.title} ch.${ch.chapter_number} ${ch.chapter_title || ""}`.toLowerCase();
+          if (q && !hay.includes(q)) continue;
+          const cacheKey = `./_offline/${b.book_id}/ch_${ch.chapter_number}.akichap`;
+          const isCached = Boolean(await cache.match(cacheKey));
+          const card = document.createElement("div");
+          card.className = "ch-card";
+          const title = document.createElement("div");
+          title.className = "ch-card-title";
+          title.textContent = `${b.title} · Ch.${ch.chapter_number}`;
+          const meta = document.createElement("div");
+          meta.className = "ch-card-meta";
+          const mb = ((ch.bytes || 0) / (1024 * 1024)).toFixed(1);
+          meta.textContent = `${ch.chapter_title || ""} · ${ch.panels_count || 0} tranh · ${fmtTime(ch.duration_sec)} · ${mb} MB ${isCached ? "· ✓ Offline" : ""}`;
+          const actions = document.createElement("div");
+          actions.className = "ch-card-actions";
+          const btnOpen = document.createElement("button");
+          btnOpen.type = "button";
+          btnOpen.className = "btn btn-primary btn-sm";
+          btnOpen.textContent = isCached ? "▶ Mở (Offline)" : "☁ Tải & Mở";
+          btnOpen.addEventListener("click", () => this.openAkiChap(b, ch, "listen"));
+          const btnCinema = document.createElement("button");
+          btnCinema.type = "button";
+          btnCinema.className = "btn btn-secondary btn-sm";
+          btnCinema.textContent = "🎬 Cinema";
+          btnCinema.addEventListener("click", () => this.openAkiChap(b, ch, "cinema"));
+          actions.append(btnOpen, btnCinema);
+          card.append(title, meta, actions);
+          grid.appendChild(card);
+        }
+      }
+    },
+
+    async fetchAkiChapBuffer(book, ch) {
+      const cacheKey = `./_offline/${book.book_id}/ch_${ch.chapter_number}.akichap`;
+      const cache = await caches.open(AKICHAP_CACHE);
+      const cached = await cache.match(cacheKey);
+      if (cached) {
+        document.getElementById("pwa-net-pill").textContent = "✈ Đọc từ Cache Offline";
+        return { buffer: await cached.arrayBuffer(), fromCache: true, cacheKey };
+      }
+      if (!ch.file_id && !ch.download_url) {
+        throw new Error("Chương chưa có file_id từ Google Drive.");
+      }
+      const url = ch.download_url || `${this.cfg.apiBase}/drive/v3/files/${encodeURIComponent(ch.file_id)}?alt=media`;
+      const headers = this.accessToken ? { Authorization: "Bearer " + this.accessToken } : {};
+      const resp = await fetch(url, { headers });
+      if (!resp.ok) throw new Error("Tải .akichap thất bại: HTTP " + resp.status);
+      const buf = await resp.arrayBuffer();
+      return { buffer: buf, fromCache: false, cacheKey };
+    },
+
+    async openAkiChap(book, ch, targetTab) {
+      this.toast(`Đang mở Ch.${ch.chapter_number} (.akichap)…`);
+      try {
+        const { buffer, fromCache, cacheKey } = await this.fetchAkiChapBuffer(book, ch);
+        this._lastRawBuffer = buffer;
+        this._lastCacheKey = cacheKey;
+        this.activeChapterMeta = { book_id: book.book_id, book_title: book.title, chapter: ch };
+
+        if (this.activeUnpacked) this.activeUnpacked.revokeAll();
+        const unpacked = await window.AkiZipReader.unpackAkiChap(buffer);
+        this.activeUnpacked = unpacked;
+        this.renderUnpackedChapter(unpacked);
+
+        // Restore synced progress if same book & chapter
+        const saved = this.progressDoc.books && this.progressDoc.books[book.book_id];
+        const audio = document.getElementById("pwa-audio");
+        if (saved && Number(saved.chapter_number) === Number(ch.chapter_number) && saved.current_sec > 0 && audio) {
+          audio.addEventListener("loadedmetadata", () => {
+            if (saved.current_sec < audio.duration) audio.currentTime = saved.current_sec;
+          }, { once: true });
+        }
+        this.renderOtherDeviceBanner(saved);
+        this.switchTab(targetTab || "listen");
+        this.toast(fromCache ? `✓ Đã mở Ch.${ch.chapter_number} từ bộ nhớ Offline!` : `✓ Đã tải & giải nén Ch.${ch.chapter_number}!`);
+      } catch (e) {
+        this.toast("Lỗi mở .akichap: " + e.message);
+      }
+    },
+
+    renderUnpackedChapter(unpacked) {
+      const ch = unpacked.chapter;
+      // Read
+      document.getElementById("pwa-read-title").textContent = `Ch.${ch.chapter_number} · ${ch.book_title || ""}`;
+      document.getElementById("pwa-read-heading").textContent = ch.chapter_title || `Chương ${ch.chapter_number}`;
+      const body = document.getElementById("pwa-read-body");
+      body.innerHTML = "";
+      (ch.paragraphs || []).forEach((line) => {
+        const p = document.createElement("p");
+        p.textContent = line;
+        body.appendChild(p);
+      });
+
+      // Listen
+      document.getElementById("pwa-listen-title").textContent = ch.chapter_title || `Chương ${ch.chapter_number}`;
+      const img = document.getElementById("pwa-listen-img");
+      if (unpacked.panels[0] && unpacked.panels[0].image_url) {
+        img.src = unpacked.panels[0].image_url;
+      }
+      const audio = document.getElementById("pwa-audio");
+      if (unpacked.audioBlobUrl) {
+        audio.src = unpacked.audioBlobUrl;
+        audio.load();
+      }
+      const kList = document.getElementById("pwa-karaoke-list");
+      kList.innerHTML = "";
+      const timings = ch.line_timings || [];
+      document.getElementById("pwa-lines-count").textContent = `${timings.length} câu`;
+      timings.forEach((lt, idx) => {
+        const btn = document.createElement("button");
+        btn.type = "button";
+        btn.className = "k-line";
+        btn.dataset.idx = String(idx);
+        const m = document.createElement("div");
+        m.className = "k-meta";
+        m.innerHTML = `<span></span><span></span>`;
+        m.children[0].textContent = lt.speaker || lt.voice_name || "Piper Ngọc Ngạn";
+        m.children[1].textContent = fmtTime(lt.start_sec);
+        const t = document.createElement("div");
+        t.textContent = lt.text || "";
+        btn.append(m, t);
+        btn.addEventListener("click", () => {
+          if (audio.src) {
+            audio.currentTime = Number(lt.start_sec || 0);
+            audio.play().catch(() => {});
+          }
+        });
+        kList.appendChild(btn);
+      });
+
+      // Cinema
+      document.getElementById("pwa-cinema-title").textContent = `Ch.${ch.chapter_number} · ${ch.chapter_title || ""}`;
+      this.showPanel(0);
+    },
+
+    showPanel(idx) {
+      if (!this.activeUnpacked || !this.activeUnpacked.panels.length) return;
+      const arr = this.activeUnpacked.panels;
+      this.activePanelIdx = Math.max(0, Math.min(arr.length - 1, idx));
+      const p = arr[this.activePanelIdx];
+      document.getElementById("pwa-cinema-img").src = p.image_url || "./icon.svg";
+      document.getElementById("pwa-cinema-counter").textContent = `${this.activePanelIdx + 1} / ${arr.length}`;
+      const l0 = (p.lines && p.lines[0]) || null;
+      document.getElementById("pwa-cinema-speaker").textContent = l0 ? (l0.speaker || l0.voice_name || "Piper Ngọc Ngạn") : "Khung cảnh";
+      document.getElementById("pwa-cinema-text").textContent = (p.lines || []).slice(0, 2).map((l) => l.text).join(" ") || `Khung ${this.activePanelIdx + 1}`;
+    },
+
+    syncLineHighlight(curSec) {
+      if (!this.activeUnpacked) return;
+      const timings = this.activeUnpacked.chapter.line_timings || [];
+      let found = -1;
+      for (let i = 0; i < timings.length; i++) {
+        const st = Number(timings[i].start_sec || 0);
+        const en = Number(timings[i].end_sec || st + 2);
+        if (curSec >= st && curSec <= en + 0.35) { found = i; break; }
+      }
+      if (found < 0 || found === this.activeLineIdx) return;
+      this.activeLineIdx = found;
+      const lt = timings[found];
+      document.getElementById("pwa-voice-chip").textContent = lt.speaker ? `🎭 ${lt.speaker}` : `🎙 ${lt.voice_name || "Piper Ngọc Ngạn"}`;
+      const kList = document.getElementById("pwa-karaoke-list");
+      kList.querySelectorAll(".k-line.is-active").forEach((el) => el.classList.remove("is-active"));
+      const curEl = kList.querySelector(`.k-line[data-idx="${found}"]`);
+      if (curEl) curEl.classList.add("is-active");
+      if (lt.panel_index) this.showPanel(Number(lt.panel_index) - 1);
+    },
+
+    async saveActiveChapterOffline() {
+      if (!this._lastRawBuffer || !this._lastCacheKey) {
+        this.toast("Hãy mở một chương trước khi lưu offline.");
+        return;
+      }
+      const cache = await caches.open(AKICHAP_CACHE);
+      await cache.put(
+        this._lastCacheKey,
+        new Response(this._lastRawBuffer, { headers: { "Content-Type": "application/zip" } })
+      );
+      this.toast("✓ Đã lưu chương vào CacheStorage Offline! Tắt PC và tắt mạng vẫn nghe mượt.");
+      await this.refreshOfflineList();
+      await this.renderLibraryCards();
+    },
+
+    async refreshOfflineList() {
+      const box = document.getElementById("offline-cached-list");
+      const sum = document.getElementById("offline-storage-summary");
+      if (!box || !sum || !("caches" in window)) return;
+      const cache = await caches.open(AKICHAP_CACHE);
+      const reqs = await cache.keys();
+      const chReqs = reqs.filter((r) => r.url.endsWith(".akichap"));
+      let totalBytes = 0;
+      box.innerHTML = "";
+      for (const req of chReqs) {
+        const resp = await cache.match(req);
+        const blob = resp ? await resp.blob() : null;
+        const sz = blob ? blob.size : 0;
+        totalBytes += sz;
+        const row = document.createElement("div");
+        row.className = "cached-row";
+        const name = req.url.split("/").slice(-2).join("/");
+        const span = document.createElement("span");
+        span.textContent = `${name} (${(sz / (1024 * 1024)).toFixed(1)} MB)`;
+        const btnDel = document.createElement("button");
+        btnDel.type = "button";
+        btnDel.className = "btn btn-ghost btn-sm";
+        btnDel.textContent = "Xóa";
+        btnDel.addEventListener("click", async () => {
+          await cache.delete(req);
+          await this.refreshOfflineList();
+          await this.renderLibraryCards();
+        });
+        row.append(span, btnDel);
+        box.appendChild(row);
+      }
+      sum.textContent = `Đang lưu offline: ${chReqs.length} chương · ${(totalBytes / (1024 * 1024)).toFixed(1)} MB`;
+    },
+
+    recordProgress(explicitSeekBack) {
+      if (!this.activeChapterMeta) return;
+      const audio = document.getElementById("pwa-audio");
+      const bid = this.activeChapterMeta.book_id;
+      this.progressDoc.books[bid] = {
+        book_id: bid,
+        chapter_number: Number(this.activeChapterMeta.chapter.chapter_number),
+        current_sec: Number((audio && audio.currentTime) || 0),
+        duration_sec: Number((audio && audio.duration) || this.activeChapterMeta.chapter.duration_sec || 0),
+        line_index: Math.max(0, this.activeLineIdx),
+        device_name: this.cfg.deviceName,
+        explicit_seek_back: Boolean(explicitSeekBack),
+        updated_at: new Date().toISOString()
+      };
+      this.progressDoc.last_book_id = bid;
+      this.progressDoc.updated_at = new Date().toISOString();
+      this.saveLocalProgress();
+    },
+
+    renderOtherDeviceBanner(entry) {
+      const ban = document.getElementById("pwa-checkpoint-banner");
+      const txt = document.getElementById("pwa-checkpoint-text");
+      if (!ban || !txt) return;
+      const cp = entry && entry.previous_device_checkpoint;
+      if (cp && cp.device_name && cp.device_name !== this.cfg.deviceName) {
+        this._otherDeviceCheckpoint = cp;
+        txt.textContent = `Mốc gần nhất từ ${cp.device_name}: Ch.${cp.chapter_number} tại ${fmtTime(cp.current_sec)}`;
+        ban.hidden = false;
+      } else {
+        ban.hidden = true;
+      }
+    },
+
+    async syncProgress(reason) {
+      const st = document.getElementById("pwa-sync-status");
+      try {
+        // Optional zero-cost Apps Script Relay path
+        if (this.cfg.relayUrl && this.cfg.relaySecret) {
+          const r = await fetch(this.cfg.relayUrl, {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ secret: this.cfg.relaySecret, progress: this.progressDoc })
+          });
+          if (r.ok) {
+            const res = await r.json();
+            if (res.ok && res.progress) {
+              this.progressDoc = mergeProgressDocs(this.progressDoc, res.progress);
+              this.saveLocalProgress();
+              if (st) st.textContent = `✓ Đã đồng bộ qua Apps Script Relay (${reason})`;
+              return this.progressDoc;
+            }
+          }
+        }
+        // Standard Google Drive API v3 (sync/progress_latest.json)
+        if (!this.accessToken) return this.progressDoc;
+        const f = await this.findDriveFileByName("progress_latest.json");
+        let remoteDoc = { schema: "aki.drive.progress.v1", books: {} };
+        if (f && f.id) {
+          const gr = await this.driveFetch(`/drive/v3/files/${encodeURIComponent(f.id)}?alt=media`);
+          if (gr.ok) remoteDoc = await gr.json();
+        }
+        const merged = mergeProgressDocs(this.progressDoc, remoteDoc);
+        this.progressDoc = merged;
+        this.saveLocalProgress();
+
+        if (f && f.id) {
+          await this.driveFetch(`/upload/drive/v3/files/${encodeURIComponent(f.id)}?uploadType=media`, {
+            method: "PATCH",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify(merged, null, 2)
+          });
+        }
+        if (this.activeChapterMeta) {
+          this.renderOtherDeviceBanner(merged.books[this.activeChapterMeta.book_id]);
+        }
+        if (st) st.textContent = `✓ Đã đồng bộ 2 chiều (${reason}) · ${this.cfg.deviceName}`;
+        return merged;
+      } catch (e) {
+        if (st) st.textContent = `Offline/Chờ mạng (${reason}): tiến độ đã lưu cục bộ.`;
+        return this.progressDoc;
+      }
+    },
+
+    async cacheAllChaptersOffline() {
+      if (!this.libraryIndex || !this.libraryIndex.books) return;
+      const cache = await caches.open(AKICHAP_CACHE);
+      let saved = 0;
+      for (const b of this.libraryIndex.books) {
+        for (const ch of (b.chapters || [])) {
+          const key = `./_offline/${b.book_id}/ch_${ch.chapter_number}.akichap`;
+          if (await cache.match(key)) continue;
+          try {
+            const { buffer } = await this.fetchAkiChapBuffer(b, ch);
+            await cache.put(key, new Response(buffer, { headers: { "Content-Type": "application/zip" } }));
+            saved++;
+          } catch (_) {}
+        }
+      }
+      this.toast(`✓ Đã tải thêm ${saved} chương vào CacheStorage Offline!`);
+      await this.refreshOfflineList();
+      await this.renderLibraryCards();
+    },
+
+    updateMediaSession() {
+      if (!("mediaSession" in navigator) || !this.activeUnpacked) return;
+      const audio = document.getElementById("pwa-audio");
+      try {
+        const ch = this.activeUnpacked.chapter;
+        navigator.mediaSession.metadata = new MediaMetadata({
+          title: `Ch.${ch.chapter_number} · ${ch.chapter_title || ""}`,
+          artist: ch.book_title || "AKI Reader",
+          album: "AKI Cloud PWA V38.1"
+        });
+        navigator.mediaSession.setActionHandler("play", () => audio && audio.play().catch(() => {}));
+        navigator.mediaSession.setActionHandler("pause", () => audio && audio.pause());
+        navigator.mediaSession.setActionHandler("seekbackward", () => { if (audio) audio.currentTime = Math.max(0, audio.currentTime - 15); });
+        navigator.mediaSession.setActionHandler("seekforward", () => { if (audio) audio.currentTime = Math.min(audio.duration || 99999, audio.currentTime + 30); });
+      } catch (_) {}
+    }
+  };
+
+  window.AkiPWA = AkiPWA;
+  document.addEventListener("DOMContentLoaded", () => AkiPWA.start());
+})();

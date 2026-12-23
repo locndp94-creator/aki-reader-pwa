@@ -1,0 +1,190 @@
+<!DOCTYPE html>
+<html lang="vi" data-theme="dark">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+  <meta name="theme-color" content="#0c1017">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <title>AKI Reader Cloud · V38.0 PWA</title>
+  <link rel="manifest" href="./manifest.webmanifest">
+  <link rel="icon" href="./icon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="./styles.css">
+</head>
+<body>
+  <div class="pwa-shell">
+    <header class="pwa-topbar">
+      <div class="pwa-brand">
+        <span class="brand-mark">AKI</span>
+        <span class="brand-text">Cloud PWA <small>V38</small></span>
+        <span class="net-pill" id="pwa-net-pill">Sẵn sàng</span>
+      </div>
+      <nav class="pwa-nav" aria-label="Điều hướng Cloud PWA">
+        <button type="button" class="nav-tab is-active" data-tab="library">Thư viện</button>
+        <button type="button" class="nav-tab" data-tab="read">Đọc</button>
+        <button type="button" class="nav-tab" data-tab="listen">Nghe</button>
+        <button type="button" class="nav-tab" data-tab="cinema">Cinema</button>
+        <button type="button" class="nav-tab" data-tab="cloud">Drive &amp; Offline</button>
+      </nav>
+      <div class="pwa-actions">
+        <button type="button" class="icon-btn" id="btn-pwa-theme" title="Đổi nền Sáng / Sepia / Tối OLED">◐</button>
+      </div>
+    </header>
+
+    <main class="pwa-main">
+      <!-- 1. LIBRARY -->
+      <section class="pwa-view is-active" id="pwa-view-library" data-view="library">
+        <div class="container">
+          <div class="banner-card" id="pwa-checkpoint-banner" hidden>
+            <span id="pwa-checkpoint-text"></span>
+            <button type="button" class="btn btn-accent btn-sm" id="btn-jump-other-device">Quay lại mốc thiết bị kia</button>
+          </div>
+          <div class="hero-card">
+            <div>
+              <div class="eyebrow">Google Drive 5TB · Hoạt động cả khi tắt PC</div>
+              <h1 id="pwa-hero-title">Kết nối Google Drive hoặc mở kho offline</h1>
+              <p class="muted" id="pwa-hero-sub">1 chương = 1 tệp .akichap (WebP + AAC audio.m4a 64 kbps phát mượt trên Chrome iPhone, Tablet Android &amp; PC).</p>
+            </div>
+            <div class="hero-btns">
+              <button type="button" class="btn btn-primary" id="btn-connect-drive">☁ Kết nối Google Drive</button>
+              <button type="button" class="btn btn-secondary" id="btn-refresh-library">↻ Nạp thư viện</button>
+              <button type="button" class="btn btn-accent" id="btn-open-local-akichap">📂 Mở tệp .akichap</button>
+              <input type="file" id="input-local-akichap" accept=".akichap,.zip" hidden>
+            </div>
+          </div>
+          <div class="pwa-lib-tools">
+            <input type="search" id="pwa-ch-search" class="pwa-input" placeholder="Tìm chương (vd: 2495, Tự tại…)" aria-label="Tìm chương">
+            <button type="button" class="btn btn-secondary btn-sm" id="btn-cache-all-offline">⬇ Lưu offline tất cả chương</button>
+          </div>
+          <div class="chapter-cards" id="pwa-chapter-grid"></div>
+        </div>
+      </section>
+
+      <!-- 2. READ -->
+      <section class="pwa-view" id="pwa-view-read" data-view="read" hidden>
+        <div class="read-progress-track"><div class="read-progress-fill" id="pwa-read-progress"></div></div>
+        <div class="reader-toolbar">
+          <strong id="pwa-read-title">Chưa mở chương</strong>
+          <div class="toolbar-right">
+            <button type="button" class="btn btn-ghost btn-sm" id="btn-pwa-font-dec">A−</button>
+            <button type="button" class="btn btn-ghost btn-sm" id="btn-pwa-font-inc">A+</button>
+            <button type="button" class="btn btn-ghost btn-sm" id="btn-pwa-font-family">Serif/Sans</button>
+            <button type="button" class="btn btn-subtle btn-sm" id="btn-pwa-to-listen">🎧 Nghe</button>
+            <button type="button" class="btn btn-subtle btn-sm" id="btn-pwa-to-cinema">🎬 Cinema</button>
+          </div>
+        </div>
+        <article class="prose-wrap">
+          <h2 id="pwa-read-heading">Chọn một chương ở Thư viện để đọc</h2>
+          <div class="prose-body" id="pwa-read-body"></div>
+        </article>
+      </section>
+
+      <!-- 3. LISTEN -->
+      <section class="pwa-view" id="pwa-view-listen" data-view="listen" hidden>
+        <div class="listen-grid">
+          <div class="listen-card">
+            <div class="art-wrap">
+              <img id="pwa-listen-img" alt="Ảnh minh họa chương" src="./icon.svg">
+              <span class="voice-chip" id="pwa-voice-chip">🎙 Piper Ngọc Ngạn</span>
+            </div>
+            <h2 id="pwa-listen-title">Chưa mở chương audio</h2>
+            <input type="range" id="pwa-seek" min="0" max="100" step="0.1" value="0" aria-label="Tua âm thanh">
+            <div class="time-row"><span id="pwa-cur">00:00</span><span id="pwa-dur">00:00</span></div>
+            <div class="controls-row">
+              <button type="button" class="transport-btn" id="btn-pwa-rew">−15s</button>
+              <button type="button" class="transport-btn play" id="btn-pwa-play">▶</button>
+              <button type="button" class="transport-btn" id="btn-pwa-fwd">+30s</button>
+            </div>
+            <div class="extras-row">
+              <label>Tốc độ
+                <select id="pwa-speed" class="pwa-select">
+                  <option value="0.85">0.85×</option>
+                  <option value="1" selected>1.0×</option>
+                  <option value="1.15">1.15×</option>
+                  <option value="1.25">1.25×</option>
+                  <option value="1.5">1.5×</option>
+                </select>
+              </label>
+              <label>🌙 Hẹn ngủ
+                <select id="pwa-sleep" class="pwa-select">
+                  <option value="0" selected>Tắt</option>
+                  <option value="15">15p</option>
+                  <option value="30">30p</option>
+                  <option value="45">45p</option>
+                  <option value="chapter">Hết chương</option>
+                </select>
+              </label>
+              <button type="button" class="btn btn-ghost btn-sm is-active" id="btn-pwa-autonext">⏭ Tự qua chương</button>
+            </div>
+            <div class="offline-row">
+              <button type="button" class="btn btn-accent full" id="btn-save-offline">⬇ Lưu offline chương này (~20 MB)</button>
+            </div>
+            <audio id="pwa-audio" preload="metadata" playsinline></audio>
+          </div>
+          <div class="karaoke-card">
+            <div class="karaoke-head"><strong>Lời thoại đồng bộ (chạm để tua)</strong><span id="pwa-lines-count">0 câu</span></div>
+            <div class="karaoke-list" id="pwa-karaoke-list"></div>
+          </div>
+        </div>
+      </section>
+
+      <!-- 4. CINEMA -->
+      <section class="pwa-view" id="pwa-view-cinema" data-view="cinema" hidden>
+        <div class="cinema-wrap">
+          <div class="cinema-bar">
+            <strong id="pwa-cinema-title">Cinema</strong>
+            <span id="pwa-cinema-counter">0 / 0</span>
+          </div>
+          <div class="cinema-frame">
+            <button type="button" class="cinema-arrow" id="btn-pwa-prev-panel" aria-label="Khung trước">‹</button>
+            <img id="pwa-cinema-img" alt="Khung tranh Cinema" src="./icon.svg">
+            <button type="button" class="cinema-arrow" id="btn-pwa-next-panel" aria-label="Khung sau">›</button>
+          </div>
+          <div class="cinema-sub">
+            <span class="voice-chip inline" id="pwa-cinema-speaker">Piper Ngọc Ngạn</span>
+            <p id="pwa-cinema-text">Mở một chương `.akichap` để xem tranh Cinema đồng bộ.</p>
+          </div>
+        </div>
+      </section>
+
+      <!-- 5. DRIVE & OFFLINE SETTINGS -->
+      <section class="pwa-view" id="pwa-view-cloud" data-view="cloud" hidden>
+        <div class="container">
+          <div class="settings-card">
+            <h3>Cấu hình Google Drive 5TB (Scope tối thiểu `drive.file`)</h3>
+            <label>Tên thiết bị này <input type="text" id="cfg-device-name" class="pwa-input" placeholder="iPhone-Chrome / Android-Tablet / PC"></label>
+            <label>Google OAuth Client ID <input type="text" id="cfg-client-id" class="pwa-input" placeholder="xxxx.apps.googleusercontent.com"></label>
+            <label>Drive API Base URL (mặc định Google Drive) <input type="text" id="cfg-api-base" class="pwa-input" value="https://www.googleapis.com"></label>
+            <label>Apps Script Relay URL (tùy chọn 0 đồng) <input type="text" id="cfg-relay-url" class="pwa-input" placeholder="https://script.google.com/macros/s/.../exec"></label>
+            <label>Apps Script Secret (tùy chọn) <input type="password" id="cfg-relay-secret" class="pwa-input" placeholder="Mật khẩu relay cá nhân"></label>
+            <div class="hero-btns">
+              <button type="button" class="btn btn-primary" id="btn-save-cfg">Lưu cấu hình</button>
+              <button type="button" class="btn btn-secondary" id="btn-sync-progress-now">⇅ Đồng bộ tiến độ ngay</button>
+            </div>
+            <p class="muted" id="pwa-sync-status">Chưa đồng bộ trong phiên này.</p>
+          </div>
+
+          <div class="settings-card">
+            <h3>Kho chương đã lưu Offline (CacheStorage)</h3>
+            <p class="muted" id="offline-storage-summary">Đang kiểm tra bộ nhớ offline…</p>
+            <div id="offline-cached-list" class="cached-list"></div>
+          </div>
+        </div>
+      </section>
+    </main>
+
+    <nav class="pwa-mob-nav" aria-label="Điều hướng di động">
+      <button type="button" class="mob-tab is-active" data-tab="library"><span>📚</span><small>Thư viện</small></button>
+      <button type="button" class="mob-tab" data-tab="read"><span>📖</span><small>Đọc</small></button>
+      <button type="button" class="mob-tab" data-tab="listen"><span>🎧</span><small>Nghe</small></button>
+      <button type="button" class="mob-tab" data-tab="cinema"><span>🎬</span><small>Cinema</small></button>
+      <button type="button" class="mob-tab" data-tab="cloud"><span>☁</span><small>Drive</small></button>
+    </nav>
+  </div>
+
+  <div class="pwa-toast" id="pwa-toast" hidden></div>
+
+  <script src="./zip_reader.js" defer></script>
+  <script src="./app.js" defer></script>
+</body>
+</html>

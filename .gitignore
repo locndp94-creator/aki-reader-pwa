@@ -1,0 +1,12 @@
+# Strict Security Guardrail — NEVER commit OAuth secrets, tokens, keys, or QA evidence
+.private_drive_oauth/
+client_secret*.json
+token*.json
+*.key
+.aki_p08_hmac_key
+.env
+.env.*
+evidence/
+v38_unified_evidence/
+BACKUP/
+*.log
