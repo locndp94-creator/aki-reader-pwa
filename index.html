@@ -6,7 +6,7 @@
   <meta name="theme-color" content="#0c1017">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
-  <title>AKI Reader Cloud · V38.3 FINAL</title>
+  <title>AKI Reader Cloud · V39.0 NEXT-GEN</title>
   <link rel="manifest" href="./manifest.webmanifest">
   <link rel="icon" href="./icon.svg" type="image/svg+xml">
   <link rel="apple-touch-icon" href="./icon-192.png">
@@ -17,7 +17,7 @@
     <header class="pwa-topbar">
       <div class="pwa-brand">
         <span class="brand-mark">AKI</span>
-        <span class="brand-text">Cloud PWA <small>V38.3</small></span>
+        <span class="brand-text">Cloud PWA <small>V39.0</small></span>
         <span class="net-pill" id="pwa-net-pill">Sẵn sàng</span>
       </div>
       <nav class="pwa-nav" aria-label="Điều hướng Cloud PWA">
@@ -70,6 +70,8 @@
             <button type="button" class="btn btn-ghost btn-sm" id="btn-pwa-font-dec">A−</button>
             <button type="button" class="btn btn-ghost btn-sm" id="btn-pwa-font-inc">A+</button>
             <button type="button" class="btn btn-ghost btn-sm" id="btn-pwa-font-family">Serif/Sans</button>
+            <button type="button" class="btn btn-ghost btn-sm" id="btn-pwa-bookmark">🔖 Lưu dấu</button>
+            <button type="button" class="btn btn-ghost btn-sm" id="btn-pwa-zen">🧘 Tập trung</button>
             <button type="button" class="btn btn-subtle btn-sm" id="btn-pwa-to-listen">🎧 Nghe</button>
             <button type="button" class="btn btn-subtle btn-sm" id="btn-pwa-to-cinema">🎬 Cinema</button>
           </div>
@@ -116,6 +118,22 @@
                 </select>
               </label>
               <button type="button" class="btn btn-ghost btn-sm is-active" id="btn-pwa-autonext">⏭ Tự qua chương</button>
+            </div>
+            <div class="extras-row">
+              <label>🎚 EQ Giọng
+                <select id="pwa-eq" class="pwa-select">
+                  <option value="standard" selected>Chuẩn</option>
+                  <option value="night_clear">Ban đêm rõ lời</option>
+                  <option value="warm_story">Ấm áp kể chuyện</option>
+                </select>
+              </label>
+              <label>🌧 Âm nền
+                <select id="pwa-ambient" class="pwa-select">
+                  <option value="off" selected>Tắt</option>
+                  <option value="rain">Mưa đêm (Duck)</option>
+                  <option value="wind">Gió núi (Duck)</option>
+                </select>
+              </label>
             </div>
             <div class="offline-row">
               <button type="button" class="btn btn-accent full" id="btn-save-offline">⬇ Lưu offline chương này (~20 MB)</button>
@@ -169,8 +187,12 @@
           </div>
 
           <div class="settings-card">
-            <h3>Kho chương đã lưu Offline (CacheStorage)</h3>
+            <h3>Kho chương đã lưu Offline (CacheStorage · iOS WebKit Guard)</h3>
             <p class="muted" id="offline-storage-summary">Đang kiểm tra bộ nhớ offline…</p>
+            <p class="muted" id="ios-cache-guard-note">💡 Lưu ý iOS/Chrome iPhone: Nên cài PWA ra Màn hình chính và mở ít nhất 1 lần/tuần để WebKit không tự dọn CacheStorage.</p>
+            <div class="hero-btns">
+              <button type="button" class="btn btn-secondary btn-sm" id="btn-cache-health">🩺 Kiểm tra Cache Health</button>
+            </div>
             <div id="offline-cached-list" class="cached-list"></div>
           </div>
         </div>

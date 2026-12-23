@@ -1,5 +1,5 @@
-/* AKI Reader V38.3 FINAL Cloud PWA Service Worker — Offline Shell + .akichap Cache */
-const SHELL_CACHE = "aki-pwa-shell-v384";
+/* AKI Reader V39.0 NEXT-GEN Cloud PWA Service Worker — Offline Shell + .akichap Cache */
+const SHELL_CACHE = "aki-pwa-shell-v390";
 const SHELL_ASSETS = [
   "./",
   "./index.html",

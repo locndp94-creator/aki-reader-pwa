@@ -1,4 +1,4 @@
-/* AKI Reader Cloud V38.3 FINAL PWA — Google Drive 5TB (drive.file) + CacheStorage Offline + 3-Device Sync */
+/* AKI Reader Cloud V39.0 NEXT-GEN PWA — Google Drive 5TB (drive.file) + Sync V2 LWW-CRDT + Web Audio DSP + iOS Resilience */
 (function () {
   "use strict";
 
@@ -16,6 +16,23 @@
     if (/iPhone|iPod/i.test(ua)) return "iPhone-Chrome";
     if (/Android/i.test(ua)) return "Android-Tablet";
     return "PC-Browser";
+  }
+
+  function mergeLwwLists(localItems, remoteItems) {
+    const byId = new Map();
+    [localItems || [], remoteItems || []].forEach((arr) => {
+      arr.forEach((it) => {
+        if (!it || !it.id) return;
+        const prev = byId.get(it.id);
+        const curTs = Date.parse(it.updated_at || it.created_at || "") || 0;
+        const prevTs = prev ? (Date.parse(prev.updated_at || prev.created_at || "") || 0) : -1;
+        if (!prev || curTs >= prevTs) byId.set(it.id, Object.assign({}, it));
+      });
+    });
+    return Array.from(byId.values())
+      .filter((x) => !x.deleted)
+      .sort((a, b) => (Date.parse(b.updated_at || b.created_at || "") || 0) - (Date.parse(a.updated_at || a.created_at || "") || 0))
+      .slice(0, 100);
   }
 
   function mergeProgressDocs(localDoc, remoteDoc) {
@@ -38,6 +55,10 @@
         if (Number(l.chapter_number) === Number(r.chapter_number) && !newer.explicit_seek_back) {
           newer.current_sec = Math.max(Number(l.current_sec || 0), Number(r.current_sec || 0));
         }
+        const bms = mergeLwwLists(l.bookmarks, r.bookmarks);
+        if (bms.length) newer.bookmarks = bms;
+        const anns = mergeLwwLists(l.annotations, r.annotations);
+        if (anns.length) newer.annotations = anns;
         if (older.device_name && older.device_name !== newer.device_name) {
           newer.previous_device_checkpoint = {
             device_name: older.device_name,
@@ -51,10 +72,14 @@
       const ts = Date.parse(outBooks[bid].updated_at || "") || 0;
       if (ts >= lastTs) { lastTs = ts; lastBook = bid; }
     });
+    const lp = (localDoc && localDoc.preferences) || {};
+    const rp = (remoteDoc && remoteDoc.preferences) || {};
+    const prefs = (Date.parse(rp.updated_at || "") || 0) > (Date.parse(lp.updated_at || "") || 0) ? Object.assign({}, rp) : Object.assign({}, lp);
     return {
-      schema: "aki.drive.progress.v1",
+      schema: "aki.drive.progress.v2",
       updated_at: new Date().toISOString(),
       last_book_id: lastBook,
+      preferences: prefs,
       books: outBooks
     };
   }
@@ -101,9 +126,18 @@
         document.getElementById("cfg-device-name").value = this.cfg.deviceName;
       }
 
+      await this.requestPersistentStorage();
       await this.refreshOfflineList();
       await this.loadLibraryIndex();
       await this.syncProgress("startup");
+    },
+
+    async requestPersistentStorage() {
+      try {
+        if (navigator.storage && navigator.storage.persist) {
+          this._persistGranted = await navigator.storage.persist();
+        }
+      } catch (_) {}
     },
 
     async loadPublicPwaConfig() {
@@ -123,7 +157,7 @@
           if (elR) elR.value = this.cfg.relayUrl;
         }
         if (pub.app_name) {
-          document.title = `${pub.app_name} Cloud · V38.3 FINAL`;
+          document.title = `${pub.app_name} Cloud · V39.0 NEXT-GEN`;
         }
         const sub = document.getElementById("pwa-hero-sub");
         if (sub && this.cfg.clientId) {
@@ -217,7 +251,28 @@
       document.getElementById("btn-pwa-font-family")?.addEventListener("click", () => {
         this.fontSerif = !this.fontSerif;
         document.documentElement.style.setProperty("--read-family", this.fontSerif ? 'Georgia, "Times New Roman", serif' : 'system-ui, -apple-system, "Segoe UI", sans-serif');
+        this.recordPreferences();
       });
+      document.getElementById("btn-pwa-zen")?.addEventListener("click", (ev) => {
+        const on = document.body.classList.toggle("pwa-zen");
+        ev.currentTarget.classList.toggle("is-active", on);
+      });
+      document.getElementById("btn-pwa-bookmark")?.addEventListener("click", async () => {
+        if (!this.activeChapterMeta) { this.toast("Hãy mở một chương trước."); return; }
+        const bid = this.activeChapterMeta.book_id;
+        const chNum = Number(this.activeChapterMeta.chapter.chapter_number);
+        const cur = this.progressDoc.books[bid] || { book_id: bid, chapter_number: chNum };
+        const bms = Array.isArray(cur.bookmarks) ? cur.bookmarks.slice() : [];
+        bms.unshift({ id: "bm_" + Date.now(), chapter_number: chNum, label: `Ch.${chNum} (${this.cfg.deviceName})`, created_at: new Date().toISOString() });
+        cur.bookmarks = bms.slice(0, 50);
+        cur.updated_at = new Date().toISOString();
+        this.progressDoc.books[bid] = cur;
+        this.saveLocalProgress();
+        await this.syncProgress("bookmark");
+        this.toast(`✓ Đã lưu dấu Ch.${chNum} (Sync V2).`);
+      });
+      document.getElementById("btn-cache-health")?.addEventListener("click", () => this.runCacheHealthCheck());
+      this.initPwaWebAudioDSP();
       window.addEventListener("scroll", () => {
         const bar = document.getElementById("pwa-read-progress");
         const readView = document.getElementById("pwa-view-read");
@@ -357,7 +412,9 @@
             if (nextCh) {
               this.toast(`⏭ Tự chuyển sang Ch.${nextCh.chapter_number}…`);
               await this.openAkiChap(b, nextCh, "listen");
-              audio.play().catch(() => {});
+              audio.play().catch(() => {
+                this.toast("iOS/Trình duyệt tạm khóa tự phát nền — bấm ▶ trên màn hình khóa để tiếp tục.");
+              });
             }
           }
         }
@@ -370,6 +427,10 @@
         if (dur > 0) {
           seek.value = String((cur / dur) * 100);
           document.getElementById("pwa-dur").textContent = fmtTime(dur);
+          // V39.0: Preload next chapter from CacheStorage when <= 20s remaining for zero-stutter transition on iPhone/Tablet
+          if (this.autoNext && dur - cur <= 20 && dur - cur > 2) {
+            this.maybePreloadNextChapter();
+          }
         }
         this.syncLineHighlight(cur);
       });
@@ -791,14 +852,131 @@
         row.append(span, btnDel);
         box.appendChild(row);
       }
-      sum.textContent = `Đang lưu offline: ${chReqs.length} chương · ${(totalBytes / (1024 * 1024)).toFixed(1)} MB`;
+      let quotaNote = "";
+      try {
+        if (navigator.storage && navigator.storage.estimate) {
+          const est = await navigator.storage.estimate();
+          if (est.quota) quotaNote = ` · Hạn mức: ${(est.quota / (1024 * 1024)).toFixed(0)} MB`;
+        }
+      } catch (_) {}
+      const pTag = this._persistGranted ? " · Persistent: Bật" : " · Persistent: Best-effort";
+      sum.textContent = `Đang lưu offline: ${chReqs.length} chương · ${(totalBytes / (1024 * 1024)).toFixed(1)} MB${quotaNote}${pTag}`;
+    },
+
+    async runCacheHealthCheck() {
+      if (!("caches" in window)) { this.toast("Trình duyệt không hỗ trợ CacheStorage."); return; }
+      const cache = await caches.open(AKICHAP_CACHE);
+      const reqs = (await cache.keys()).filter((r) => r.url.endsWith(".akichap"));
+      let valid = 0, corrupt = 0;
+      for (const req of reqs) {
+        try {
+          const resp = await cache.match(req);
+          const buf = resp ? await resp.arrayBuffer() : null;
+          if (buf && buf.byteLength > 1024) {
+            const entries = window.AkiZipReader.parseZipStored(buf);
+            if (entries.has("chapter.json")) valid++; else corrupt++;
+          } else corrupt++;
+        } catch (_) { corrupt++; }
+      }
+      this.toast(`🩺 Cache Health: ${valid}/${reqs.length} gói hợp lệ, ${corrupt} lỗi.`);
+    },
+
+    async maybePreloadNextChapter() {
+      if (!this.activeChapterMeta || !this.libraryIndex) return;
+      const b = (this.libraryIndex.books || []).find((x) => x.book_id === this.activeChapterMeta.book_id);
+      if (!b || !Array.isArray(b.chapters)) return;
+      const curNum = Number(this.activeChapterMeta.chapter.chapter_number);
+      const nextCh = b.chapters.find((c) => Number(c.chapter_number) > curNum);
+      if (!nextCh) return;
+      const key = `./_offline/${b.book_id}/ch_${nextCh.chapter_number}.akichap`;
+      if (this._preloadedKey === key) return;
+      this._preloadedKey = key;
+      try {
+        const cache = await caches.open(AKICHAP_CACHE);
+        if (await cache.match(key)) return;
+        const { buffer } = await this.fetchAkiChapBuffer(b, nextCh);
+        await cache.put(key, new Response(buffer, { headers: { "Content-Type": "application/zip" } }));
+      } catch (_) {}
+    },
+
+    initPwaWebAudioDSP() {
+      const audio = document.getElementById("pwa-audio");
+      const eqSel = document.getElementById("pwa-eq");
+      const ambSel = document.getElementById("pwa-ambient");
+      if (!audio || !eqSel || !ambSel) return;
+      const dsp = { ctx: null, src: null, low: null, mid: null, high: null, comp: null, analyser: null, ambGain: null, ambNodes: [], duckTimer: null, ready: false };
+      this._dsp = dsp;
+      const ensure = () => {
+        if (dsp.ready) { if (dsp.ctx && dsp.ctx.state === "suspended") dsp.ctx.resume().catch(() => {}); return true; }
+        const AC = window.AudioContext || window.webkitAudioContext;
+        if (!AC) return false;
+        try {
+          dsp.ctx = new AC();
+          dsp.src = dsp.ctx.createMediaElementSource(audio);
+          dsp.low = dsp.ctx.createBiquadFilter(); dsp.low.type = "lowshelf"; dsp.low.frequency.value = 180;
+          dsp.mid = dsp.ctx.createBiquadFilter(); dsp.mid.type = "peaking"; dsp.mid.frequency.value = 2400;
+          dsp.high = dsp.ctx.createBiquadFilter(); dsp.high.type = "highshelf"; dsp.high.frequency.value = 6500;
+          dsp.comp = dsp.ctx.createDynamicsCompressor(); dsp.comp.threshold.value = -20; dsp.comp.ratio.value = 3;
+          dsp.analyser = dsp.ctx.createAnalyser(); dsp.analyser.fftSize = 256;
+          dsp.src.connect(dsp.low); dsp.low.connect(dsp.mid); dsp.mid.connect(dsp.high);
+          dsp.high.connect(dsp.comp); dsp.comp.connect(dsp.analyser); dsp.analyser.connect(dsp.ctx.destination);
+          dsp.ambGain = dsp.ctx.createGain(); dsp.ambGain.gain.value = 0; dsp.ambGain.connect(dsp.ctx.destination);
+          dsp.ready = true;
+          return true;
+        } catch (_) { return false; }
+      };
+      eqSel.addEventListener("change", () => {
+        if (!ensure()) return;
+        const p = eqSel.value;
+        dsp.low.gain.value = p === "night_clear" ? -3.5 : (p === "warm_story" ? 3.5 : 0);
+        dsp.mid.gain.value = p === "night_clear" ? 4.0 : (p === "warm_story" ? 1.2 : 0);
+        dsp.high.gain.value = p === "night_clear" ? 2.0 : (p === "warm_story" ? -2.0 : 0);
+      });
+      ambSel.addEventListener("change", () => {
+        dsp.ambNodes.forEach((n) => { try { n.stop?.(); n.disconnect?.(); } catch (_) {} });
+        dsp.ambNodes = [];
+        if (dsp.duckTimer) { window.clearInterval(dsp.duckTimer); dsp.duckTimer = null; }
+        if (ambSel.value === "off") { if (dsp.ambGain && dsp.ctx) dsp.ambGain.gain.setTargetAtTime(0, dsp.ctx.currentTime, 0.15); return; }
+        if (!ensure()) return;
+        const buf = dsp.ctx.createBuffer(1, dsp.ctx.sampleRate * 2, dsp.ctx.sampleRate);
+        const ch = buf.getChannelData(0);
+        for (let i = 0; i < ch.length; i++) ch[i] = (Math.random() * 2 - 1) * 0.4;
+        const ns = dsp.ctx.createBufferSource(); ns.buffer = buf; ns.loop = true;
+        const flt = dsp.ctx.createBiquadFilter();
+        flt.type = ambSel.value === "wind" ? "lowpass" : "bandpass";
+        flt.frequency.value = ambSel.value === "wind" ? 420 : 1300;
+        ns.connect(flt); flt.connect(dsp.ambGain); ns.start();
+        dsp.ambNodes.push(ns, flt);
+        const base = 0.08;
+        dsp.ambGain.gain.setTargetAtTime(base, dsp.ctx.currentTime, 0.2);
+        const arr = new Uint8Array(dsp.analyser.fftSize);
+        dsp.duckTimer = window.setInterval(() => {
+          if (!dsp.analyser || !dsp.ambGain || !dsp.ctx) return;
+          if (audio.paused) { dsp.ambGain.gain.setTargetAtTime(base, dsp.ctx.currentTime, 0.25); return; }
+          dsp.analyser.getByteTimeDomainData(arr);
+          let s = 0; for (let i = 0; i < arr.length; i++) { const v = (arr[i] - 128) / 128; s += v * v; }
+          const rms = Math.sqrt(s / arr.length);
+          dsp.ambGain.gain.setTargetAtTime(rms > 0.025 ? base * 0.26 : base, dsp.ctx.currentTime, 0.18);
+        }, 140);
+      });
+    },
+
+    recordPreferences() {
+      this.progressDoc.preferences = {
+        theme: document.documentElement.getAttribute("data-theme") || "dark",
+        fontSize: this.fontSize,
+        fontSerif: this.fontSerif,
+        updated_at: new Date().toISOString()
+      };
+      this.saveLocalProgress();
     },
 
     recordProgress(explicitSeekBack) {
       if (!this.activeChapterMeta) return;
       const audio = document.getElementById("pwa-audio");
       const bid = this.activeChapterMeta.book_id;
-      this.progressDoc.books[bid] = {
+      const prevEntry = this.progressDoc.books[bid] || {};
+      this.progressDoc.books[bid] = Object.assign({}, prevEntry, {
         book_id: bid,
         chapter_number: Number(this.activeChapterMeta.chapter.chapter_number),
         current_sec: Number((audio && audio.currentTime) || 0),
@@ -807,7 +985,7 @@
         device_name: this.cfg.deviceName,
         explicit_seek_back: Boolean(explicitSeekBack),
         updated_at: new Date().toISOString()
-      };
+      });
       this.progressDoc.last_book_id = bid;
       this.progressDoc.updated_at = new Date().toISOString();
       this.saveLocalProgress();
@@ -922,7 +1100,7 @@
         navigator.mediaSession.metadata = new MediaMetadata({
           title: `Ch.${ch.chapter_number} · ${ch.chapter_title || ""}`,
           artist: ch.book_title || "AKI Reader",
-          album: "AKI Cloud PWA V38.3 FINAL"
+          album: "AKI Cloud PWA V39.0 NEXT-GEN"
         });
         navigator.mediaSession.setActionHandler("play", () => audio && audio.play().catch(() => {}));
         navigator.mediaSession.setActionHandler("pause", () => audio && audio.pause());

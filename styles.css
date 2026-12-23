@@ -122,8 +122,10 @@ input[type="range"] { width: 100%; accent-color: var(--accent); cursor: pointer;
 .cinema-frame { flex: 1; display: flex; align-items: center; justify-content: center; gap: 10px; padding: 12px; }
 .cinema-frame img { max-height: 68vh; object-fit: contain; border-radius: 10px; }
 .cinema-arrow { min-width: 42px; min-height: 54px; border-radius: 10px; border: 1px solid rgba(255,255,255,0.16); background: rgba(20,26,38,0.8); color: #fff; font-size: 24px; cursor: pointer; }
-.cinema-sub { padding: 12px 16px 24px; background: #101520; border-top: 1px solid rgba(255,255,255,0.1); }
-.cinema-sub p { margin: 0; font-size: 15px; line-height: 1.5; }
+.cinema-sub { padding: 14px 18px 26px; background: rgba(12, 17, 28, 0.94); backdrop-filter: blur(10px); border-top: 1px solid rgba(229, 184, 105, 0.22); }
+.cinema-sub p { margin: 0; font-size: clamp(16px, 2.2vw, 19px); font-weight: 500; line-height: 1.55; color: #ffffff; }
+body.pwa-zen .pwa-topbar, body.pwa-zen .pwa-mob-nav { display: none !important; }
+body.pwa-zen .read-progress-track { top: 0; }
 
 /* Settings */
 .settings-card { background: var(--surface); border: 1px solid var(--border); border-radius: 16px; padding: 18px; display: flex; flex-direction: column; gap: 10px; }
