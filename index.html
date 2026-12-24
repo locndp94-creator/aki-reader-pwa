@@ -3,10 +3,11 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' https://accounts.google.com; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; media-src 'self' blob: data:; connect-src 'self' https://www.googleapis.com https://accounts.google.com https://script.google.com https://script.googleusercontent.com; font-src 'self' data:; frame-src https://accounts.google.com; object-src 'none'; base-uri 'self';">
   <meta name="theme-color" content="#0c1017">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
-  <title>AKI Reader Cloud · V42.0 LIVE-SYNC &amp; CANON CODEX</title>
+  <title>AKI Reader Cloud · V43.0 TRUSTWORTHY COMPLETE</title>
   <link rel="manifest" href="./manifest.webmanifest">
   <link rel="icon" href="./icon.svg" type="image/svg+xml">
   <link rel="apple-touch-icon" href="./icon-192.png">
@@ -18,7 +19,7 @@
     <header class="pwa-topbar">
       <div class="pwa-brand">
         <span class="brand-mark">AKI</span>
-        <span class="brand-text">Cloud PWA <small>V42.0</small></span>
+        <span class="brand-text">Cloud PWA <small>V43.0</small></span>
         <span class="net-pill" id="pwa-net-pill">Sẵn sàng</span>
       </div>
       <nav class="pwa-nav" aria-label="Điều hướng Cloud PWA">
@@ -51,8 +52,9 @@
             <div class="hero-btns">
               <button type="button" class="btn btn-primary" id="btn-connect-drive">☁ Kết nối Google Drive</button>
               <button type="button" class="btn btn-secondary" id="btn-refresh-library">↻ Nạp thư viện</button>
-              <button type="button" class="btn btn-accent" id="btn-open-local-akichap">📂 Mở tệp .akichap</button>
-              <input type="file" id="input-local-akichap" accept=".akichap,.zip" hidden>
+              <button type="button" class="btn btn-accent" id="btn-download-fullbook">📚 Tải toàn bộ sách chữ</button>
+              <button type="button" class="btn btn-ghost" id="btn-open-local-akichap">📂 Mở tệp .akichap</button>
+              <input type="file" id="input-local-akichap" accept=".akichap,.zip,.akibook" hidden>
             </div>
           </div>
           <div class="pwa-lib-tools">
@@ -67,7 +69,10 @@
       <section class="pwa-view" id="pwa-view-read" data-view="read" hidden>
         <div class="read-progress-track"><div class="read-progress-fill" id="pwa-read-progress"></div></div>
         <div class="reader-toolbar">
-          <strong id="pwa-read-title">Chưa mở chương</strong>
+          <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap">
+            <button type="button" class="btn btn-ghost btn-sm" id="btn-pwa-read-toc">☰ Mục lục</button>
+            <strong id="pwa-read-title">Chưa mở chương</strong>
+          </div>
           <div class="toolbar-right">
             <select id="pwa-font-select" class="pwa-select" aria-label="Chọn font tiếng Việt">
               <option value="literata" selected>Literata</option>
@@ -79,15 +84,33 @@
             <button type="button" class="btn btn-ghost btn-sm" id="btn-pwa-font-dec">A−</button>
             <button type="button" class="btn btn-ghost btn-sm" id="btn-pwa-font-inc">A+</button>
             <button type="button" class="btn btn-ghost btn-sm" id="btn-pwa-bookmark">🔖 Lưu dấu</button>
+            <button type="button" class="btn btn-ghost btn-sm" id="btn-pwa-highlights-open">🖍 Dấu &amp; Ghi chú</button>
             <button type="button" class="btn btn-ghost btn-sm" id="btn-pwa-zen">🧘</button>
             <button type="button" class="btn btn-subtle btn-sm" id="btn-pwa-to-listen">🎧 Nghe</button>
             <button type="button" class="btn btn-subtle btn-sm" id="btn-pwa-to-cinema">🎬 Cinema</button>
           </div>
         </div>
         <article class="prose-wrap">
-          <h2 id="pwa-read-heading">Chọn một chương ở Thư viện để đọc</h2>
+          <h2 id="pwa-read-heading">Chọn một chương ở Thư viện hoặc Tải toàn bộ sách chữ để đọc</h2>
           <div class="prose-body" id="pwa-read-body"></div>
+          <nav class="pwa-read-nav" aria-label="Điều hướng chương">
+            <button type="button" class="btn btn-secondary btn-sm" id="btn-pwa-read-prev">← Chương trước</button>
+            <button type="button" class="btn btn-ghost btn-sm" id="btn-pwa-read-toc-bottom">☰ Mục lục</button>
+            <button type="button" class="btn btn-primary btn-sm" id="btn-pwa-read-next">Chương sau →</button>
+          </nav>
         </article>
+        <!-- Touch-Friendly Selection Popover (iPhone / Tablet Android / PC) -->
+        <div class="pwa-sel-pop" id="pwa-sel-pop" hidden role="dialog" aria-label="Tra từ & Highlight">
+          <div class="pwa-sel-bar">
+            <button type="button" class="hl-dot gold" data-pwa-hl="gold" title="Highlight Vàng"></button>
+            <button type="button" class="hl-dot mint" data-pwa-hl="mint" title="Highlight Xanh ngọc"></button>
+            <button type="button" class="hl-dot sky" data-pwa-hl="sky" title="Highlight Xanh dương"></button>
+            <button type="button" class="hl-dot rose" data-pwa-hl="rose" title="Highlight Hồng"></button>
+            <button type="button" class="btn btn-ghost btn-sm" id="btn-pwa-sel-dict">🔍 Tra từ</button>
+            <button type="button" class="btn btn-ghost btn-sm" id="btn-pwa-sel-close">✕</button>
+          </div>
+          <div class="muted" id="pwa-sel-dict-out" hidden></div>
+        </div>
       </section>
 
       <!-- 3. LISTEN -->
@@ -199,8 +222,13 @@
       <section class="pwa-view" id="pwa-view-codex" data-view="codex" hidden>
         <div class="container">
           <div class="settings-card">
-            <h3>📖 Bách Khoa Truyện (Story Codex · 0% Spoiler)</h3>
-            <p class="muted" id="pwa-codex-pill">Khóa chống spoiler theo đúng chương đang đọc — hoạt động cả khi tắt PC.</p>
+            <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap">
+              <h3>📖 Bách Khoa Truyện v2 (Chống Spoiler Có Dẫn Chứng)</h3>
+              <label style="display:inline-flex;align-items:center;gap:6px;font-size:12px;color:var(--muted)">
+                <input type="checkbox" id="pwa-codex-spoiler-optin"> Cho phép xem trước spoiler
+              </label>
+            </div>
+            <p class="muted" id="pwa-codex-pill">Khóa chống spoiler mặc định theo đúng tiến độ đọc thực tế (mặc định Ch.1 nếu mới bắt đầu).</p>
             <div class="hero-btns" style="margin-top:8px">
               <button type="button" class="btn btn-primary btn-sm" data-pwa-codex-tab="characters">🎭 Nhân vật</button>
               <button type="button" class="btn btn-secondary btn-sm" data-pwa-codex-tab="world">🌏 Thế giới</button>
@@ -208,8 +236,14 @@
             </div>
           </div>
           <div id="pwa-codex-characters" class="pwa-codex-pane">
-            <input type="search" id="pwa-codex-search" class="pwa-input" placeholder="Tìm nhân vật, biệt hiệu, phe phái…" style="margin-bottom:10px">
+            <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:10px">
+              <input type="search" id="pwa-codex-search" class="pwa-input" style="flex:1 1 200px" placeholder="Tìm nhân vật, biệt hiệu, phe phái…">
+              <select id="pwa-codex-center-select" class="pwa-select" aria-label="Chọn nhân vật làm tâm sơ đồ quan hệ">
+                <option value="">Tâm đồ thị: Mặc định</option>
+              </select>
+            </div>
             <div id="pwa-codex-rel-graph" class="pwa-rel-graph"></div>
+            <div id="pwa-codex-edge-evidence" class="pwa-ev-box" hidden></div>
             <div id="pwa-codex-char-grid" class="pwa-codex-grid"></div>
           </div>
           <div id="pwa-codex-world" class="pwa-codex-pane" hidden></div>
@@ -257,6 +291,23 @@
     </nav>
   </div>
 
+  <!-- Drawer: Full-Book TOC & Highlights / Bookmarks + Markdown Export -->
+  <div class="pwa-drawer-backdrop" id="pwa-read-drawer-backdrop" hidden></div>
+  <aside class="pwa-drawer" id="pwa-read-drawer" hidden aria-label="Mục lục & Highlight">
+    <div style="display:flex;justify-content:space-between;align-items:center">
+      <strong id="pwa-drawer-title">☰ Mục lục &amp; Ghi chú</strong>
+      <button type="button" class="btn btn-ghost btn-sm" id="btn-pwa-drawer-close">✕</button>
+    </div>
+    <div style="display:flex;gap:6px">
+      <button type="button" class="btn btn-primary btn-sm" data-pwa-drawer-tab="toc">☰ Mục lục</button>
+      <button type="button" class="btn btn-secondary btn-sm" data-pwa-drawer-tab="highlights">🖍 Dấu &amp; Highlight</button>
+      <button type="button" class="btn btn-accent btn-sm" id="btn-pwa-export-md">⬇ Xuất .md</button>
+    </div>
+    <input type="search" id="pwa-toc-filter" class="pwa-input" placeholder="Tìm số chương hoặc tiêu đề…">
+    <div id="pwa-drawer-toc-list" class="pwa-drawer-list"></div>
+    <div id="pwa-drawer-hl-list" class="pwa-drawer-list" hidden></div>
+  </aside>
+
   <div class="pwa-modal-backdrop" id="pwa-codex-modal-backdrop" hidden></div>
   <div class="pwa-modal" id="pwa-codex-modal" hidden role="dialog" aria-modal="true" aria-label="Hồ sơ nhân vật chi tiết">
     <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px">
@@ -264,6 +315,7 @@
       <button type="button" class="btn btn-ghost btn-sm" id="btn-pwa-modal-close">✕ Đóng</button>
     </div>
     <div id="pwa-modal-body"></div>
+    <input type="file" id="input-pwa-custom-avatar" accept="image/*" hidden>
   </div>
   <div class="pwa-toast" id="pwa-toast" hidden></div>
 

@@ -93,7 +93,7 @@ img { max-width: 100%; display: block; }
 .toolbar-right { display: flex; gap: 6px; flex-wrap: wrap; }
 .prose-wrap { max-width: 70ch; margin: 0 auto; padding: 24px 18px 90px; }
 .prose-body { font-family: var(--read-family, Georgia, "Times New Roman", serif); font-size: var(--font-size); line-height: 1.85; }
-.prose-body p { margin: 0 0 1em; text-align: justify; }
+.prose-body p { margin: 0 0 1em; text-align: var(--read-align, left); }
 .btn-ghost.is-active { background: var(--accent-soft); color: var(--accent); border-color: var(--accent); }
 
 /* Listen */
@@ -283,3 +283,34 @@ body.pwa-zen .read-progress-track { top: 0; }
 .pwa-realm-ladder { display: flex; gap: 7px; overflow-x: auto; padding: 8px 2px; }
 .pwa-realm-step { min-width: 116px; padding: 8px 10px; border-radius: 10px; background: rgba(255,255,255,0.03); border: 1px solid var(--border); font-size: 11.5px; flex-shrink: 0; }
 .pwa-realm-step.is-current { border-color: var(--accent); background: var(--accent-soft); }
+
+/* V43.0 TRUSTWORTHY COMPLETE: Full-Book Read Nav, Highlights Drawer, Touch Popover, Custom Avatar & Gallery */
+.pwa-read-nav { display: flex; justify-content: space-between; align-items: center; gap: 8px; margin-top: 22px; padding-top: 14px; border-top: 1px solid var(--border); }
+.pwa-drawer-backdrop { position: fixed; inset: 0; background: rgba(4, 7, 14, 0.72); z-index: 110; }
+.pwa-drawer {
+  position: fixed; top: 0; right: 0; bottom: 0; width: min(390px, 92vw); z-index: 115;
+  background: var(--surface); border-left: 1px solid var(--border);
+  display: flex; flex-direction: column; padding: 14px; gap: 10px;
+}
+.pwa-drawer-list { flex: 1; overflow-y: auto; display: flex; flex-direction: column; gap: 6px; }
+.pwa-toc-item { display: flex; justify-content: space-between; align-items: center; gap: 8px; padding: 9px 10px; border-radius: 9px; background: var(--surface-2); border: 1px solid var(--border); color: var(--text); text-align: left; cursor: pointer; font-size: 13px; }
+.pwa-toc-item.is-active { border-color: var(--accent); background: var(--accent-soft); }
+.pwa-sel-pop {
+  position: fixed; z-index: 105; left: 50%; transform: translateX(-50%); bottom: 78px;
+  background: var(--surface); border: 1px solid var(--accent); border-radius: 14px;
+  padding: 8px 10px; box-shadow: 0 12px 32px rgba(0,0,0,0.5);
+  display: flex; flex-direction: column; gap: 6px; max-width: 92vw;
+}
+.pwa-sel-bar { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
+.hl-dot { width: 22px; height: 22px; border-radius: 999px; border: 2px solid rgba(255,255,255,0.45); cursor: pointer; }
+.hl-dot.gold { background: #e5b869; } .hl-dot.mint { background: #34d399; } .hl-dot.sky { background: #38bdf8; } .hl-dot.rose { background: #fb7185; }
+.prose-body p.hl-gold { background: rgba(229, 184, 105, 0.16); padding: 4px 8px; border-left: 3px solid #e5b869; border-radius: 6px; }
+.prose-body p.hl-mint { background: rgba(52, 211, 153, 0.14); padding: 4px 8px; border-left: 3px solid #34d399; border-radius: 6px; }
+.prose-body p.hl-sky { background: rgba(56, 189, 248, 0.14); padding: 4px 8px; border-left: 3px solid #38bdf8; border-radius: 6px; }
+.prose-body p.hl-rose { background: rgba(251, 113, 133, 0.14); padding: 4px 8px; border-left: 3px solid #fb7185; border-radius: 6px; }
+.pwa-gallery-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(108px, 1fr)); gap: 8px; margin-top: 8px; }
+.pwa-gallery-item { position: relative; border-radius: 10px; overflow: hidden; border: 1px solid var(--border); background: var(--surface-2); }
+.pwa-gallery-item img { width: 100%; aspect-ratio: 1/1; object-fit: cover; }
+.pwa-gallery-item button { width: 100%; font-size: 11px; padding: 4px; border: none; background: var(--surface-2); color: var(--accent); cursor: pointer; font-weight: 700; }
+.pwa-ev-box { margin-top: 8px; padding: 8px 10px; border-radius: 9px; background: var(--surface-2); border-left: 3px solid var(--accent); font-size: 12.5px; line-height: 1.5; }
+.pwa-net-pill-warn { background: rgba(248, 113, 113, 0.2) !important; color: #fca5a5 !important; }

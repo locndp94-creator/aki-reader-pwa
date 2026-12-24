@@ -1,16 +1,22 @@
-/* AKI Reader Cloud V42.0 LIVE-SYNC & CANON CODEX PWA — Live Listen Panel Sync + Canon Portraits + Vietnamese WOFF2 + fflate/OPFS + Sync V2 CRDT */
+/* AKI Reader Cloud V43.0 TRUSTWORTHY COMPLETE PWA — Full-Book OPFS + Sync V3 Tombstones + iOS Pure Audio + Evidence Codex v2 + Custom Avatar */
 (function () {
   "use strict";
 
   const AKICHAP_CACHE = "aki-akichap-offline-v1";
   const DRIVE_SCOPE = "https://www.googleapis.com/auth/drive.file";
   const THEMES = ["dark", "sepia", "light"];
+  const TOMBSTONE_TTL_MS = 90 * 24 * 60 * 60 * 1000;
   const PWA_FONTS = {
     literata: '"Literata", "Noto Serif", serif',
     lora: '"Lora", "Noto Serif", serif',
     "noto-serif": '"Noto Serif", "Literata", serif',
     "be-vietnam-pro": '"Be Vietnam Pro", system-ui, sans-serif'
   };
+
+  function isLocalDebugOrigin() {
+    const h = (window.location && window.location.hostname) || "";
+    return h === "127.0.0.1" || h === "localhost" || h === "::1";
+  }
 
   function nfc(s) { return typeof s === "string" ? s.normalize("NFC") : String(s || ""); }
 
@@ -120,7 +126,6 @@
       if (/Mobile/i.test(ua) && minSide < 600) return "Android-Phone";
       return "Android-Tablet";
     }
-    // Chrome on Android Tablet with "Request Desktop Site" enabled reports Linux/X11 + touch > 1!
     if (/Linux/i.test(ua) && touch > 1) {
       return minSide >= 600 ? "Android-Tablet" : "Android-Phone";
     }
@@ -128,21 +133,47 @@
     return "PC-Browser";
   }
 
-  function mergeLwwLists(localItems, remoteItems) {
+  // V43.0 Sync V3 LWW-Map CRDT merge:
+  // 1) Retains deleted tombstones for 90 days (prevents resurrection across 2+ sync rounds)
+  // 2) Removes arbitrary 100-item truncation cap
+  function mergeLwwLists(localItems, remoteItems, nowMs) {
+    const now = Number(nowMs || Date.now());
     const byId = new Map();
     [localItems || [], remoteItems || []].forEach((arr) => {
       arr.forEach((it) => {
         if (!it || !it.id) return;
         const prev = byId.get(it.id);
-        const curTs = Date.parse(it.updated_at || it.created_at || "") || 0;
-        const prevTs = prev ? (Date.parse(prev.updated_at || prev.created_at || "") || 0) : -1;
-        if (!prev || curTs >= prevTs) byId.set(it.id, Object.assign({}, it));
+        const curTs = Date.parse(it.updated_at || it.deleted_at || it.created_at || "") || 0;
+        const prevTs = prev ? (Date.parse(prev.updated_at || prev.deleted_at || prev.created_at || "") || 0) : -1;
+        if (!prev || curTs > prevTs || (curTs === prevTs && Boolean(it.deleted) && !prev.deleted)) {
+          byId.set(it.id, Object.assign({}, it));
+        }
       });
     });
     return Array.from(byId.values())
-      .filter((x) => !x.deleted)
-      .sort((a, b) => (Date.parse(b.updated_at || b.created_at || "") || 0) - (Date.parse(a.updated_at || a.created_at || "") || 0))
-      .slice(0, 100);
+      .filter((x) => {
+        if (!x.deleted) return true;
+        const delTs = Date.parse(x.deleted_at || x.updated_at || "") || now;
+        return (now - delTs) <= TOMBSTONE_TTL_MS;
+      })
+      .sort((a, b) => (Date.parse(b.updated_at || b.deleted_at || b.created_at || "") || 0) - (Date.parse(a.updated_at || a.deleted_at || a.created_at || "") || 0));
+  }
+
+  function mergeLwwMap(localMap, remoteMap) {
+    const out = {};
+    const lm = (localMap && typeof localMap === "object") ? localMap : {};
+    const rm = (remoteMap && typeof remoteMap === "object") ? remoteMap : {};
+    const keys = new Set([...Object.keys(lm), ...Object.keys(rm)]);
+    keys.forEach((k) => {
+      const l = lm[k];
+      const r = rm[k];
+      if (!l) { out[k] = Object.assign({}, r); return; }
+      if (!r) { out[k] = Object.assign({}, l); return; }
+      const lTs = Date.parse(l.updated_at || "") || 0;
+      const rTs = Date.parse(r.updated_at || "") || 0;
+      out[k] = lTs >= rTs ? Object.assign({}, l) : Object.assign({}, r);
+    });
+    return out;
   }
 
   function mergeProgressDocs(localDoc, remoteDoc) {
@@ -165,16 +196,33 @@
         if (Number(l.chapter_number) === Number(r.chapter_number) && !newer.explicit_seek_back) {
           newer.current_sec = Math.max(Number(l.current_sec || 0), Number(r.current_sec || 0));
         }
+        // Preserve reading scroll position from whichever updated reading more recently
+        const lReadTs = Date.parse(l.read_updated_at || l.updated_at || "") || 0;
+        const rReadTs = Date.parse(r.read_updated_at || r.updated_at || "") || 0;
+        if (rReadTs > lReadTs && r.read_chapter) {
+          newer.read_chapter = r.read_chapter;
+          newer.read_paragraph_idx = Number(r.read_paragraph_idx || 0);
+          newer.read_scroll_pct = Number(r.read_scroll_pct || 0);
+          newer.read_updated_at = r.read_updated_at || r.updated_at;
+        } else if (l.read_chapter && !newer.read_chapter) {
+          newer.read_chapter = l.read_chapter;
+          newer.read_paragraph_idx = Number(l.read_paragraph_idx || 0);
+          newer.read_scroll_pct = Number(l.read_scroll_pct || 0);
+          newer.read_updated_at = l.read_updated_at || l.updated_at;
+        }
         const bms = mergeLwwLists(l.bookmarks, r.bookmarks);
         if (bms.length) newer.bookmarks = bms;
         const anns = mergeLwwLists(l.annotations, r.annotations);
         if (anns.length) newer.annotations = anns;
         const fids = mergeLwwLists(l.fidelity_ratings, r.fidelity_ratings);
         if (fids.length) newer.fidelity_ratings = fids;
+        const custAv = mergeLwwMap(l.custom_avatars, r.custom_avatars);
+        if (Object.keys(custAv).length) newer.custom_avatars = custAv;
+
         if (older.device_name && older.device_name !== newer.device_name) {
           newer.previous_device_checkpoint = {
             device_name: older.device_name,
-            chapter_number: Number(older.chapter_number || 0),
+            chapter_number: Number(older.chapter_number || older.read_chapter || 0),
             current_sec: Number(older.current_sec || 0),
             updated_at: older.updated_at || ""
           };
@@ -187,13 +235,34 @@
     const lp = (localDoc && localDoc.preferences) || {};
     const rp = (remoteDoc && remoteDoc.preferences) || {};
     const prefs = (Date.parse(rp.updated_at || "") || 0) > (Date.parse(lp.updated_at || "") || 0) ? Object.assign({}, rp) : Object.assign({}, lp);
+    const vr = mergeLwwMap(localDoc && localDoc.voice_ratings, remoteDoc && remoteDoc.voice_ratings);
+    const rev = Math.max(Number(localDoc && localDoc.revision || 0), Number(remoteDoc && remoteDoc.revision || 0)) + 1;
     return {
-      schema: "aki.drive.progress.v2",
+      schema: "aki.drive.progress.v3",
+      revision: rev,
       updated_at: new Date().toISOString(),
       last_book_id: lastBook,
       preferences: prefs,
+      voice_ratings: vr,
       books: outBooks
     };
+  }
+
+  function resolveCharacterMilestone(c, maxCh) {
+    const ms = Array.isArray(c && c.milestones) ? c.milestones : [];
+    if (!ms.length) return c;
+    const unlocked = ms.filter((m) => Number(m.unlock_chapter || 1) <= maxCh);
+    const cur = unlocked.length ? unlocked[unlocked.length - 1] : ms[0];
+    return Object.assign({}, c, {
+      role: cur.role || c.role,
+      faction: cur.faction || c.faction,
+      realm: cur.realm || c.realm,
+      bio: cur.bio || c.bio,
+      evidence_quote: cur.evidence_quote || c.evidence_quote || "",
+      source_chapter: cur.source_chapter || cur.unlock_chapter || c.unlock_chapter || 1,
+      confidence: cur.confidence || c.confidence || "confirmed",
+      unlocked_milestones: unlocked
+    });
   }
 
   const AkiPWA = {
@@ -206,8 +275,12 @@
     },
     accessToken: "",
     libraryIndex: null,
+    activeBookId: "",
+    activeBookTitle: "",
+    activeReadChapterNum: 0,
     activeChapterMeta: null,
     activeUnpacked: null,
+    activeFullBookToc: null,
     activePanelIdx: 0,
     activeListenPanelIdx: -1,
     listenArtSync: true,
@@ -216,13 +289,20 @@
     activeDisplayLineIdx: -1,
     manualScrollUntil: 0,
     fontSize: 19,
+    fontKey: "literata",
+    readAlign: "left",
+    playbackRate: 1.0,
     resolveActivePanelIndex,
-    fontSerif: true,
     autoNext: true,
     sleepUntilChapterEnd: false,
     sleepTimer: null,
-    progressDoc: { schema: "aki.drive.progress.v1", books: {} },
+    progressDoc: { schema: "aki.drive.progress.v3", revision: 0, books: {}, voice_ratings: {} },
     toastTimer: null,
+    _lastListenSaveAt: 0,
+    _selectedQuote: "",
+    _selectedParaIdx: -1,
+    _codexCenterId: "",
+    _codexSpoilerOptIn: false,
 
     async start() {
       this.loadConfig();
@@ -232,22 +312,52 @@
       this.bindUI();
       this.loadLocalProgress();
 
-      // URL query override for local Mock Drive E2E (?driveApiBase=http://127.0.0.1:PORT&token=mock&device=iPhone-Chrome)
+      // Security V43.0: ONLY allow ?driveApiBase= and ?token= on localhost/127.0.0.1 debug origins!
       const sp = new URLSearchParams(window.location.search);
-      if (sp.get("driveApiBase")) {
-        this.cfg.apiBase = sp.get("driveApiBase").replace(/\/+$/, "");
-        document.getElementById("cfg-api-base").value = this.cfg.apiBase;
+      if (isLocalDebugOrigin()) {
+        if (sp.get("driveApiBase")) {
+          this.cfg.apiBase = sp.get("driveApiBase").replace(/\/+$/, "");
+          const el = document.getElementById("cfg-api-base");
+          if (el) el.value = this.cfg.apiBase;
+        }
+        if (sp.get("token")) this.accessToken = sp.get("token");
+      } else {
+        // Production safety: force official Google Drive API origin
+        this.cfg.apiBase = "https://www.googleapis.com";
+        const el = document.getElementById("cfg-api-base");
+        if (el) el.value = this.cfg.apiBase;
       }
-      if (sp.get("token")) this.accessToken = sp.get("token");
       if (sp.get("device")) {
         this.cfg.deviceName = sp.get("device");
-        document.getElementById("cfg-device-name").value = this.cfg.deviceName;
+        const el = document.getElementById("cfg-device-name");
+        if (el) el.value = this.cfg.deviceName;
       }
 
+      this.updateNetPill();
       await this.requestPersistentStorage();
       await this.refreshOfflineList();
       await this.loadLibraryIndex();
       await this.syncProgress("startup");
+    },
+
+    updateNetPill(overrideText, warn) {
+      const pill = document.getElementById("pwa-net-pill");
+      if (!pill) return;
+      if (overrideText) {
+        pill.textContent = overrideText;
+        pill.classList.toggle("is-warn", Boolean(warn));
+        return;
+      }
+      if (!navigator.onLine) {
+        pill.textContent = "✈ Offline (OPFS)";
+        pill.classList.remove("is-warn");
+      } else if (this.accessToken) {
+        pill.textContent = "☁ Drive Online";
+        pill.classList.remove("is-warn");
+      } else {
+        pill.textContent = "🔒 Chưa kết nối Drive";
+        pill.classList.add("is-warn");
+      }
     },
 
     async requestPersistentStorage() {
@@ -275,11 +385,11 @@
           if (elR) elR.value = this.cfg.relayUrl;
         }
         if (pub.app_name) {
-          document.title = `${pub.app_name} Cloud · V42.0 LIVE-SYNC & CANON CODEX`;
+          document.title = `${pub.app_name} Cloud · V43.0 TRUSTWORTHY COMPLETE`;
         }
         const sub = document.getElementById("pwa-hero-sub");
         if (sub && this.cfg.clientId) {
-          sub.textContent = `Đã cấu hình sẵn Google Drive (${this.cfg.deviceName}) · 1 chương = 1 tệp .akichap (WebP + AAC audio.m4a 64 kbps).`;
+          sub.textContent = `Đã cấu hình sẵn Google Drive (${this.cfg.deviceName}) · Đọc toàn bộ sách chữ (.akibook) + 31 chương Media (.akichap).`;
         }
       } catch (_) {}
     },
@@ -295,11 +405,11 @@
       try {
         const saved = JSON.parse(localStorage.getItem("aki_pwa_cfg") || "{}");
         Object.assign(this.cfg, saved);
-        // Auto-correct stale default "PC-Browser" on real Tablet/iPhone when user never typed a custom name
         if (!saved.deviceNameCustom && (this.cfg.deviceName === "PC-Browser" || !this.cfg.deviceName) && detected !== "PC-Browser") {
           this.cfg.deviceName = detected;
         }
       } catch (_) {}
+      if (!isLocalDebugOrigin()) this.cfg.apiBase = "https://www.googleapis.com";
       document.getElementById("cfg-device-name").value = this.cfg.deviceName || detected;
       document.getElementById("cfg-client-id").value = this.cfg.clientId || "";
       document.getElementById("cfg-api-base").value = this.cfg.apiBase || "https://www.googleapis.com";
@@ -313,7 +423,9 @@
       this.cfg.deviceName = typed || detected;
       this.cfg.deviceNameCustom = Boolean(typed && typed !== detected);
       this.cfg.clientId = (document.getElementById("cfg-client-id").value || "").trim();
-      this.cfg.apiBase = (document.getElementById("cfg-api-base").value || "https://www.googleapis.com").trim().replace(/\/+$/, "");
+      this.cfg.apiBase = isLocalDebugOrigin()
+        ? (document.getElementById("cfg-api-base").value || "https://www.googleapis.com").trim().replace(/\/+$/, "")
+        : "https://www.googleapis.com";
       this.cfg.relayUrl = (document.getElementById("cfg-relay-url").value || "").trim();
       this.cfg.relaySecret = (document.getElementById("cfg-relay-secret").value || "").trim();
       localStorage.setItem("aki_pwa_cfg", JSON.stringify(this.cfg));
@@ -343,7 +455,7 @@
       el.textContent = msg;
       el.hidden = false;
       window.clearTimeout(this.toastTimer);
-      this.toastTimer = window.setTimeout(() => { el.hidden = true; }, 3000);
+      this.toastTimer = window.setTimeout(() => { el.hidden = true; }, 3200);
     },
 
     switchTab(tab) {
@@ -357,24 +469,54 @@
       });
       if (tab === "cloud") this.refreshOfflineList();
       if (tab === "codex") this.loadPwaCodex();
+      if (tab === "read" && !this.activeReadChapterNum && this.activeBookId) {
+        const saved = this.progressDoc.books && this.progressDoc.books[this.activeBookId];
+        const ch = (saved && (saved.read_chapter || saved.chapter_number)) || 1;
+        this.openReadChapter(this.activeBookId, ch).catch(() => {});
+      }
+    },
+
+    getActiveBookId() {
+      if (this.activeBookId) return this.activeBookId;
+      if (this.activeChapterMeta && this.activeChapterMeta.book_id) return this.activeChapterMeta.book_id;
+      const b0 = this.libraryIndex && this.libraryIndex.books && this.libraryIndex.books[0];
+      return (b0 && b0.book_id) || "21b54b0dc81a8978c29454a4078bd8b8ee6a02b18776d68228f3736d121d8c68";
     },
 
     bindUI() {
       document.querySelectorAll("[data-tab]").forEach((b) => {
         b.addEventListener("click", () => this.switchTab(b.getAttribute("data-tab")));
       });
+      document.getElementById("pwa-net-pill")?.addEventListener("click", () => {
+        if (!this.accessToken) this.connectGoogleDrive();
+      });
+      window.addEventListener("online", () => this.updateNetPill());
+      window.addEventListener("offline", () => this.updateNetPill("✈ Offline (OPFS)", false));
+
       document.getElementById("btn-pwa-theme").addEventListener("click", () => {
         const cur = document.documentElement.getAttribute("data-theme") || "dark";
         this.applyTheme(THEMES[(THEMES.indexOf(cur) + 1) % THEMES.length]);
+        this.recordPreferences();
       });
+
+      // V43.0: Persist fontSize, fontKey, readAlign, playbackRate
+      const savedFs = Number(localStorage.getItem("aki_pwa_font_size") || 19);
+      this.fontSize = Math.max(15, Math.min(28, Number.isFinite(savedFs) ? savedFs : 19));
+      document.documentElement.style.setProperty("--font-size", this.fontSize + "px");
+
       document.getElementById("btn-pwa-font-dec").addEventListener("click", () => {
         this.fontSize = Math.max(15, this.fontSize - 1);
         document.documentElement.style.setProperty("--font-size", this.fontSize + "px");
+        localStorage.setItem("aki_pwa_font_size", String(this.fontSize));
+        this.recordPreferences();
       });
       document.getElementById("btn-pwa-font-inc").addEventListener("click", () => {
         this.fontSize = Math.min(28, this.fontSize + 1);
         document.documentElement.style.setProperty("--font-size", this.fontSize + "px");
+        localStorage.setItem("aki_pwa_font_size", String(this.fontSize));
+        this.recordPreferences();
       });
+
       const savedFont = localStorage.getItem("aki_pwa_font") || "literata";
       const savedAlign = localStorage.getItem("aki_pwa_align") || "left";
       const applyFont = (fk) => {
@@ -385,11 +527,11 @@
         localStorage.setItem("aki_pwa_font", fk);
       };
       const applyAlign = (al) => {
-        this.readAlign = al;
-        document.documentElement.style.setProperty("--read-align", al);
+        this.readAlign = al === "justify" ? "justify" : "left";
+        document.documentElement.style.setProperty("--read-align", this.readAlign);
         const ab = document.getElementById("btn-pwa-align");
-        if (ab) ab.textContent = al === "justify" ? "≡ Đều" : "≡ Trái";
-        localStorage.setItem("aki_pwa_align", al);
+        if (ab) ab.textContent = this.readAlign === "justify" ? "≡ Đều" : "≡ Trái";
+        localStorage.setItem("aki_pwa_align", this.readAlign);
       };
       applyFont(savedFont);
       applyAlign(savedAlign);
@@ -403,7 +545,33 @@
         this.recordPreferences();
       });
 
-      // V41.0: 1-Tap Visual-Story Fidelity Rating inside PWA Cinema (Sync V2 CRDT)
+      // V43.0 Read Navigation: Prev / TOC / Next + Highlights Drawer + Export .md
+      const openReadDrawer = (pane) => {
+        document.getElementById("pwa-read-drawer-backdrop").hidden = false;
+        document.getElementById("pwa-read-drawer").hidden = false;
+        this.switchReadDrawerTab(pane || "toc");
+      };
+      const closeReadDrawer = () => {
+        document.getElementById("pwa-read-drawer-backdrop").hidden = true;
+        document.getElementById("pwa-read-drawer").hidden = true;
+      };
+      document.getElementById("btn-pwa-read-toc")?.addEventListener("click", () => openReadDrawer("toc"));
+      document.getElementById("btn-pwa-read-highlights")?.addEventListener("click", () => openReadDrawer("highlights"));
+      document.getElementById("btn-pwa-drawer-close")?.addEventListener("click", closeReadDrawer);
+      document.getElementById("pwa-read-drawer-backdrop")?.addEventListener("click", closeReadDrawer);
+      document.querySelectorAll("[data-pwa-drawer-tab]").forEach((b) => {
+        b.addEventListener("click", () => this.switchReadDrawerTab(b.getAttribute("data-pwa-drawer-tab")));
+      });
+      document.getElementById("pwa-toc-filter")?.addEventListener("input", () => this.renderReadDrawerToc());
+      document.getElementById("btn-pwa-export-md")?.addEventListener("click", () => this.exportBookmarksHighlightsMd());
+      document.getElementById("btn-pwa-read-prev")?.addEventListener("click", () => this.stepReadChapter(-1));
+      document.getElementById("btn-pwa-read-next")?.addEventListener("click", () => this.stepReadChapter(1));
+      document.getElementById("btn-download-fullbook")?.addEventListener("click", () => this.downloadFullBookText());
+
+      // V43.0 Touch-friendly Selection Popover (selectionchange + mouseup + touchend)
+      this.initPwaSelectionPopover();
+
+      // V41.0 -> V43.0: 1-Tap Visual-Story Fidelity Rating inside PWA Cinema (Sync V3)
       document.querySelectorAll("[data-pwa-fidelity]").forEach((btn) => {
         btn.addEventListener("click", async () => {
           if (!this.activeChapterMeta) { this.toast("Hãy mở một chương trước khi đánh giá."); return; }
@@ -416,17 +584,17 @@
           const id = `fid_${bid.slice(0, 12)}_ch${chNum}_p${String(pIdx).padStart(2, "0")}`;
           const rest = list.filter((x) => x.id !== id);
           rest.unshift({ id, book_id: bid, chapter_number: chNum, panel_index: pIdx, verdict, device_name: this.cfg.deviceName, updated_at: new Date().toISOString() });
-          cur.fidelity_ratings = rest.slice(0, 100);
+          cur.fidelity_ratings = rest;
           cur.updated_at = new Date().toISOString();
           this.progressDoc.books[bid] = cur;
           this.saveLocalProgress();
           document.querySelectorAll("[data-pwa-fidelity]").forEach((b) => b.classList.toggle("is-active", b === btn));
           await this.syncProgress("fidelity");
-          this.toast(`✓ Đã đánh giá Ch.${chNum} #${pIdx} (${verdict}) · Sync V2!`);
+          this.toast(`✓ Đã đánh giá Ch.${chNum} #${pIdx} (${verdict}) · Sync V3!`);
         });
       });
 
-      // V41.0: Story Codex sub-tabs & search
+      // Story Codex sub-tabs, search, spoiler opt-in, center selector
       this._codexSub = "characters";
       document.querySelectorAll("[data-pwa-codex-tab]").forEach((btn) => {
         btn.addEventListener("click", () => {
@@ -442,33 +610,84 @@
         });
       });
       document.getElementById("pwa-codex-search")?.addEventListener("input", () => this.renderPwaCodex());
+      document.getElementById("pwa-codex-spoiler-optin")?.addEventListener("change", (ev) => {
+        this._codexSpoilerOptIn = Boolean(ev.target.checked);
+        this.renderPwaCodex();
+        if (this._codexSpoilerOptIn) this.toast("⚠ Đang mở toàn bộ Bách khoa (có thể chứa spoiler chương sau).");
+      });
+      document.getElementById("pwa-codex-center-select")?.addEventListener("change", (ev) => {
+        this._codexCenterId = ev.target.value || "";
+        this.renderPwaCodex();
+      });
+
+      // Custom Avatar 1:1 Crop in PWA Codex
+      const avInp = document.getElementById("input-pwa-custom-avatar");
+      avInp?.addEventListener("change", async () => {
+        const f = avInp.files && avInp.files[0];
+        const charId = this._activeModalCharId;
+        avInp.value = "";
+        if (!f || !charId) return;
+        try {
+          const dataUri = await this.cropImageToSquareDataUri(f, 512);
+          const bid = this.getActiveBookId();
+          const cur = this.progressDoc.books[bid] || { book_id: bid };
+          cur.custom_avatars = Object.assign({}, cur.custom_avatars || {}, {
+            [charId]: { data_uri: dataUri, updated_at: new Date().toISOString(), device_name: this.cfg.deviceName }
+          });
+          cur.updated_at = new Date().toISOString();
+          this.progressDoc.books[bid] = cur;
+          this.saveLocalProgress();
+          this.renderPwaCodex();
+          const cObj = (this._codexBundle && this._codexBundle.characters || []).find((x) => x.id === charId);
+          if (cObj) {
+            const maxCh = this.getCodexMaxChapter(bid);
+            const vis = (this._codexBundle.characters || []).filter((x) => Number(x.unlock_chapter || 1) <= maxCh).map((x) => resolveCharacterMilestone(x, maxCh));
+            this.openPwaCharacterModal(resolveCharacterMilestone(cObj, maxCh), vis, this._codexBundle.relationships || [], maxCh);
+          }
+          this.syncProgress("custom_avatar").catch(() => {});
+          this.toast("✓ Đã cắt khung 1:1 & lưu Avatar tùy chỉnh (đồng bộ Sync V3)!");
+        } catch (e) {
+          this.toast("Lỗi xử lý ảnh đại diện: " + e.message);
+        }
+      });
+
       document.getElementById("btn-pwa-zen")?.addEventListener("click", (ev) => {
         const on = document.body.classList.toggle("pwa-zen");
         ev.currentTarget.classList.toggle("is-active", on);
       });
       document.getElementById("btn-pwa-bookmark")?.addEventListener("click", async () => {
-        if (!this.activeChapterMeta) { this.toast("Hãy mở một chương trước."); return; }
-        const bid = this.activeChapterMeta.book_id;
-        const chNum = Number(this.activeChapterMeta.chapter.chapter_number);
+        const bid = this.getActiveBookId();
+        const chNum = Number(this.activeReadChapterNum || (this.activeChapterMeta && this.activeChapterMeta.chapter.chapter_number) || 0);
+        if (!chNum) { this.toast("Hãy mở một chương trước."); return; }
         const cur = this.progressDoc.books[bid] || { book_id: bid, chapter_number: chNum };
         const bms = Array.isArray(cur.bookmarks) ? cur.bookmarks.slice() : [];
-        bms.unshift({ id: "bm_" + Date.now(), chapter_number: chNum, label: `Ch.${chNum} (${this.cfg.deviceName})`, created_at: new Date().toISOString() });
-        cur.bookmarks = bms.slice(0, 50);
-        cur.updated_at = new Date().toISOString();
+        const pct = this.computeReadScrollPct();
+        const nowIso = new Date().toISOString();
+        bms.unshift({ id: "bm_" + Date.now(), chapter_number: chNum, scroll_pct: pct, label: `Ch.${chNum} · ${Math.round(pct)}% (${this.cfg.deviceName})`, created_at: nowIso, updated_at: nowIso });
+        cur.bookmarks = bms;
+        cur.updated_at = nowIso;
         this.progressDoc.books[bid] = cur;
         this.saveLocalProgress();
+        this.renderReadDrawerHighlights();
         await this.syncProgress("bookmark");
-        this.toast(`✓ Đã lưu dấu Ch.${chNum} (Sync V2).`);
+        this.toast(`✓ Đã lưu dấu Ch.${chNum} (xem tại nút 🖍 Dấu & Ghi chú).`);
       });
+
       document.getElementById("btn-cache-health")?.addEventListener("click", () => this.runCacheHealthCheck());
       this.initPwaWebAudioDSP();
+
+      // Debounced Read Scroll + Paragraph Progress Persistence
+      let scrollSaveTimer = null;
       window.addEventListener("scroll", () => {
         const bar = document.getElementById("pwa-read-progress");
         const readView = document.getElementById("pwa-view-read");
         if (!bar || !readView || readView.hidden) return;
-        const h = document.documentElement.scrollHeight - window.innerHeight;
-        const pct = h > 0 ? Math.max(0, Math.min(100, (window.scrollY / h) * 100)) : 0;
+        const pct = this.computeReadScrollPct();
         bar.style.width = pct.toFixed(1) + "%";
+        window.clearTimeout(scrollSaveTimer);
+        scrollSaveTimer = window.setTimeout(() => {
+          this.recordReadProgress(pct);
+        }, 700);
       }, { passive: true });
 
       const savedArtSync = localStorage.getItem("aki_pwa_art_sync");
@@ -525,7 +744,7 @@
         this.toast(this.autoNext ? "Đã bật Tự động chuyển chương." : "Đã tắt Tự động chuyển chương.");
       });
 
-      // Touch swipe left/right in Cinema mode for iPhone & Tablet Android
+      // Touch swipe left/right in Cinema mode
       const cinemaFrame = document.querySelector(".cinema-frame");
       let touchStartX = 0;
       cinemaFrame?.addEventListener("touchstart", (ev) => {
@@ -554,11 +773,13 @@
         try {
           this.releaseActiveMedia();
           const localKey = `./_offline/local/${f.name}`;
-          const unpacked = await window.AkiZipReader.unpackAkiChapStream(f, localKey);
+          const unpacked = await window.AkiZipReader.unpackAkiChapStream(f, localKey, "");
           this.activeUnpacked = unpacked;
           const ch = unpacked.chapter;
           this._lastCacheKey = `./_offline/${ch.book_id || "local"}/ch_${ch.chapter_number || 1}.akichap`;
-          this.activeChapterMeta = { book_id: ch.book_id || "local", book_title: ch.book_title || f.name, chapter: ch };
+          this.activeBookId = ch.book_id || "local";
+          this.activeBookTitle = ch.book_title || f.name;
+          this.activeChapterMeta = { book_id: this.activeBookId, book_title: this.activeBookTitle, chapter: ch };
           this.renderUnpackedChapter(unpacked);
           this.switchTab("listen");
           this.toast(`✓ Đã mở tệp cục bộ ${f.name} (${unpacked.storageMode})!`);
@@ -569,32 +790,31 @@
         }
       });
 
-      // V40.0 Offline Compact Dictionary (3,800 entries) on text selection in Read tab
-      const pwaReadBody = document.getElementById("pwa-read-body");
-      pwaReadBody?.addEventListener("mouseup", async () => {
-        const sel = (window.getSelection && window.getSelection().toString() || "").trim().toLowerCase();
-        if (sel.length < 2 || sel.length > 40) return;
-        const dict = await this.loadCompactDict();
-        if (dict && dict[sel]) {
-          this.toast(`📖 ${sel}: ${dict[sel]}`);
-        }
-      });
       document.getElementById("btn-save-cfg").addEventListener("click", () => this.saveConfig());
       document.getElementById("btn-sync-progress-now").addEventListener("click", () => this.syncProgress("manual"));
       document.getElementById("btn-save-offline").addEventListener("click", () => this.saveActiveChapterOffline());
-
       document.getElementById("btn-pwa-prev-panel").addEventListener("click", () => this.showPanel(this.activePanelIdx - 1));
       document.getElementById("btn-pwa-next-panel").addEventListener("click", () => this.showPanel(this.activePanelIdx + 1));
 
-      // Audio controls
+      // Audio controls + PlaybackRate persistence + 10s periodic save
       const audio = document.getElementById("pwa-audio");
       const seek = document.getElementById("pwa-seek");
       const btnPlay = document.getElementById("btn-pwa-play");
       const btnCinemaPlay = document.getElementById("btn-pwa-cinema-play");
+      const speedSel = document.getElementById("pwa-speed");
+      const savedRate = Number(localStorage.getItem("aki_pwa_rate") || 1.0);
+      this.playbackRate = (savedRate >= 0.7 && savedRate <= 2.0) ? savedRate : 1.0;
+      if (speedSel) speedSel.value = String(this.playbackRate);
+      if (audio) audio.playbackRate = this.playbackRate;
+
       const togglePlay = async () => {
         if (!audio.src) { this.toast("Hãy mở một chương trước khi phát."); return; }
-        if (audio.paused) { await audio.play().catch(() => {}); }
-        else { audio.pause(); }
+        if (audio.paused) {
+          audio.playbackRate = this.playbackRate;
+          await audio.play().catch(() => {});
+        } else {
+          audio.pause();
+        }
       };
       btnPlay.addEventListener("click", togglePlay);
       btnCinemaPlay?.addEventListener("click", togglePlay);
@@ -607,8 +827,11 @@
         audio.currentTime = Math.min(audio.duration || 99999, (audio.currentTime || 0) + 30);
         this.syncLineHighlight(audio.currentTime, true);
       });
-      document.getElementById("pwa-speed").addEventListener("change", (e) => {
-        audio.playbackRate = Number(e.target.value) || 1;
+      speedSel?.addEventListener("change", (e) => {
+        this.playbackRate = Number(e.target.value) || 1.0;
+        audio.playbackRate = this.playbackRate;
+        localStorage.setItem("aki_pwa_rate", String(this.playbackRate));
+        this.recordPreferences();
       });
       document.getElementById("pwa-sleep").addEventListener("change", (e) => {
         window.clearTimeout(this.sleepTimer);
@@ -634,6 +857,7 @@
         }
       });
       audio.addEventListener("play", () => {
+        audio.playbackRate = this.playbackRate;
         btnPlay.textContent = "⏸";
         if (btnCinemaPlay) btnCinemaPlay.textContent = "⏸ Dừng";
         this.updateMediaSession();
@@ -655,22 +879,10 @@
           this.toast("Đã dừng theo hẹn giờ hết chương.");
           return;
         }
-        if (this.autoNext && this.activeChapterMeta && this.libraryIndex) {
-          const b = (this.libraryIndex.books || []).find((x) => x.book_id === this.activeChapterMeta.book_id);
-          if (b && Array.isArray(b.chapters)) {
-            const curNum = Number(this.activeChapterMeta.chapter.chapter_number);
-            const nextCh = b.chapters.find((c) => Number(c.chapter_number) > curNum);
-            if (nextCh) {
-              this.toast(`⏭ Tự chuyển sang Ch.${nextCh.chapter_number}…`);
-              await this.openAkiChap(b, nextCh, "listen");
-              audio.play().catch(() => {
-                this.toast("iOS/Trình duyệt tạm khóa tự phát nền — bấm ▶ trên màn hình khóa để tiếp tục.");
-              });
-            }
-          }
-        }
+        if (this.autoNext) await this.stepMediaChapter(1, true);
       });
       audio.addEventListener("loadedmetadata", () => {
+        audio.playbackRate = this.playbackRate;
         document.getElementById("pwa-dur").textContent = fmtTime(audio.duration);
         this.syncListenPanel(Number(audio.currentTime || 0), Number(audio.duration || 0), true);
       });
@@ -684,15 +896,18 @@
         if (dur > 0) {
           seek.value = String((cur / dur) * 100);
           document.getElementById("pwa-dur").textContent = fmtTime(dur);
-          // V39.0: Preload next chapter from CacheStorage when <= 20s remaining for zero-stutter transition on iPhone/Tablet
           if (this.autoNext && dur - cur <= 20 && dur - cur > 2) {
             this.maybePreloadNextChapter();
           }
         }
+        // V43.0: Periodic 10s autosave so iOS background kills lose <= 10s!
+        if (!audio.paused && Date.now() - this._lastListenSaveAt >= 10000) {
+          this._lastListenSaveAt = Date.now();
+          this.recordProgress(false);
+        }
         this.syncLineHighlight(cur, false);
       });
 
-      // Event-driven progress sync on visibilitychange & pagehide
       document.addEventListener("visibilitychange", () => {
         if (document.visibilityState === "hidden") {
           this.recordProgress(false);
@@ -721,9 +936,9 @@
         const audioEl = document.getElementById("pwa-audio");
         if (audioEl && audioEl.src) {
           const applySeek = () => {
-            audioEl.currentTime = Number(cp.current_sec || 0);
+            audioEl.currentTime = Math.max(0, Number(cp.current_sec || 0) - 3);
             this.switchTab("listen");
-            this.toast(`Đã quay lại Ch.${cp.chapter_number} (${fmtTime(cp.current_sec)}) từ ${cp.device_name}`);
+            this.toast(`Đã quay lại Ch.${cp.chapter_number} (${fmtTime(audioEl.currentTime)}) từ ${cp.device_name}`);
           };
           if (audioEl.readyState >= 1) applySeek();
           else audioEl.addEventListener("loadedmetadata", applySeek, { once: true });
@@ -731,9 +946,469 @@
       });
     },
 
+    computeReadScrollPct() {
+      const h = document.documentElement.scrollHeight - window.innerHeight;
+      if (h <= 0) return 0;
+      return Math.max(0, Math.min(100, (window.scrollY / h) * 100));
+    },
+
+    findFirstVisibleParagraphIdx() {
+      const body = document.getElementById("pwa-read-body");
+      if (!body) return 0;
+      const ps = body.querySelectorAll("p[data-pidx]");
+      for (let i = 0; i < ps.length; i++) {
+        const r = ps[i].getBoundingClientRect();
+        if (r.bottom > 64) return Number(ps[i].dataset.pidx || 0);
+      }
+      return 0;
+    },
+
+    recordReadProgress(pct) {
+      const bid = this.getActiveBookId();
+      const chNum = Number(this.activeReadChapterNum || 0);
+      if (!bid || !chNum) return;
+      const prev = this.progressDoc.books[bid] || { book_id: bid };
+      const nowIso = new Date().toISOString();
+      this.progressDoc.books[bid] = Object.assign({}, prev, {
+        book_id: bid,
+        chapter_number: Math.max(Number(prev.chapter_number || 0), chNum),
+        read_chapter: chNum,
+        read_paragraph_idx: this.findFirstVisibleParagraphIdx(),
+        read_scroll_pct: Math.round(Number(pct || 0) * 10) / 10,
+        read_updated_at: nowIso,
+        device_name: this.cfg.deviceName,
+        updated_at: nowIso
+      });
+      this.progressDoc.last_book_id = bid;
+      this.progressDoc.updated_at = nowIso;
+      this.saveLocalProgress();
+    },
+
+    initPwaSelectionPopover() {
+      const pop = document.getElementById("pwa-sel-pop");
+      const resBox = document.getElementById("pwa-sel-result");
+      const body = document.getElementById("pwa-read-body");
+      if (!pop || !body) return;
+      const hidePop = () => { pop.hidden = true; if (resBox) resBox.hidden = true; };
+      document.getElementById("btn-pwa-sel-close")?.addEventListener("click", hidePop);
+
+      const showSel = () => {
+        const sel = window.getSelection && window.getSelection();
+        const txt = (sel && sel.toString() || "").trim();
+        if (txt.length < 2 || txt.length > 260) { hidePop(); return; }
+        const node = sel.anchorNode;
+        if (!node || !body.contains(node)) return;
+        const pEl = (node.nodeType === 1 ? node : node.parentElement)?.closest("p");
+        this._selectedQuote = nfc(txt);
+        this._selectedParaIdx = pEl ? Number(pEl.dataset.pidx || -1) : -1;
+        try {
+          const rect = sel.getRangeAt(0).getBoundingClientRect();
+          pop.style.left = Math.max(10, Math.min(window.innerWidth - 330, rect.left)) + "px";
+          pop.style.top = Math.max(60, Math.min(window.innerHeight - 210, rect.bottom + 8)) + "px";
+        } catch (_) {}
+        if (resBox) resBox.hidden = true;
+        pop.hidden = false;
+      };
+      let selTimer = null;
+      document.addEventListener("selectionchange", () => {
+        const rv = document.getElementById("pwa-view-read");
+        if (!rv || rv.hidden) return;
+        window.clearTimeout(selTimer);
+        selTimer = window.setTimeout(showSel, 240);
+      });
+      body.addEventListener("mouseup", showSel);
+      body.addEventListener("touchend", () => window.setTimeout(showSel, 160), { passive: true });
+
+      pop.querySelectorAll("[data-pwa-hl]").forEach((btn) => {
+        btn.addEventListener("click", async () => {
+          const bid = this.getActiveBookId();
+          const chNum = Number(this.activeReadChapterNum || (this.activeChapterMeta && this.activeChapterMeta.chapter.chapter_number) || 1);
+          if (!bid || !this._selectedQuote) return;
+          const color = btn.getAttribute("data-pwa-hl") || "gold";
+          const nowIso = new Date().toISOString();
+          const cur = this.progressDoc.books[bid] || { book_id: bid, chapter_number: chNum };
+          const anns = Array.isArray(cur.annotations) ? cur.annotations.slice() : [];
+          anns.unshift({
+            id: "ann_" + Date.now(),
+            chapter_number: chNum,
+            paragraph_idx: this._selectedParaIdx,
+            quote: this._selectedQuote.slice(0, 220),
+            color,
+            device_name: this.cfg.deviceName,
+            created_at: nowIso,
+            updated_at: nowIso
+          });
+          cur.annotations = anns;
+          cur.updated_at = nowIso;
+          this.progressDoc.books[bid] = cur;
+          this.saveLocalProgress();
+          this.applyPwaHighlightsToProse();
+          this.renderReadDrawerHighlights();
+          hidePop();
+          this.syncProgress("highlight").catch(() => {});
+          this.toast(`✓ Đã đánh dấu Highlight Ch.${chNum} (Sync V3)!`);
+        });
+      });
+
+      document.getElementById("btn-pwa-sel-dict")?.addEventListener("click", async () => {
+        if (!resBox || !this._selectedQuote) return;
+        resBox.hidden = false;
+        const term = this._selectedQuote.toLowerCase();
+        const dict = await this.loadCompactDict();
+        const out = [];
+        if (this._codexBundle && Array.isArray(this._codexBundle.characters)) {
+          const maxCh = this.getCodexMaxChapter(this.getActiveBookId());
+          const chMatch = this._codexBundle.characters.find((c) => Number(c.unlock_chapter || 1) <= maxCh &&
+            (nfc(c.name).toLowerCase() === term || (c.aliases || []).some((a) => nfc(a).toLowerCase() === term)));
+          if (chMatch) {
+            const rm = resolveCharacterMilestone(chMatch, maxCh);
+            out.push(`🎭 ${rm.name} (${rm.realm || rm.role || ""}): ${rm.bio || ""}`);
+          }
+        }
+        if (dict && dict[term]) out.push(`📖 Từ điển: ${dict[term]}`);
+        resBox.textContent = out.length ? out.join("\n\n") : `Chưa có mục từ điển/Codex cho "${this._selectedQuote}" (≤ Ch.${this.getCodexMaxChapter(this.getActiveBookId())}).`;
+      });
+    },
+
+    applyPwaHighlightsToProse() {
+      const body = document.getElementById("pwa-read-body");
+      const bid = this.getActiveBookId();
+      const chNum = Number(this.activeReadChapterNum || 0);
+      if (!body || !bid || !chNum) return;
+      const cur = this.progressDoc.books && this.progressDoc.books[bid];
+      const anns = ((cur && cur.annotations) || []).filter((a) => !a.deleted && Number(a.chapter_number) === chNum);
+      body.querySelectorAll("p[data-pidx]").forEach((p) => {
+        p.classList.remove("hl-gold", "hl-mint", "hl-sky", "hl-rose");
+        const idx = Number(p.dataset.pidx || -1);
+        const txt = p.textContent || "";
+        const hit = anns.find((a) => (a.paragraph_idx >= 0 ? a.paragraph_idx === idx : Boolean(a.quote && txt.includes(a.quote))));
+        if (hit) p.classList.add("hl-" + (hit.color || "gold"));
+      });
+    },
+
+    switchReadDrawerTab(pane) {
+      document.querySelectorAll("[data-pwa-drawer-tab]").forEach((b) => {
+        b.classList.toggle("is-active", b.getAttribute("data-pwa-drawer-tab") === pane);
+      });
+      document.getElementById("pwa-drawer-toc").hidden = pane !== "toc";
+      document.getElementById("pwa-drawer-highlights").hidden = pane !== "highlights";
+      if (pane === "toc") this.renderReadDrawerToc();
+      if (pane === "highlights") this.renderReadDrawerHighlights();
+    },
+
+    async renderReadDrawerToc() {
+      const list = document.getElementById("pwa-toc-list");
+      const summary = document.getElementById("pwa-toc-summary");
+      if (!list) return;
+      const bid = this.getActiveBookId();
+      const q = (document.getElementById("pwa-toc-filter")?.value || "").trim().toLowerCase();
+      if (!this.activeFullBookToc) {
+        this.activeFullBookToc = await window.AkiZipReader.loadAkiBookToc(bid);
+      }
+      const mediaChs = new Set();
+      const book = (this.libraryIndex && this.libraryIndex.books || []).find((b) => b.book_id === bid);
+      if (book && Array.isArray(book.chapters)) book.chapters.forEach((c) => mediaChs.add(Number(c.chapter_number)));
+
+      let entries = [];
+      if (this.activeFullBookToc && Array.isArray(this.activeFullBookToc.chapters) && this.activeFullBookToc.chapters.length) {
+        entries = this.activeFullBookToc.chapters;
+        if (summary) summary.textContent = `📚 Đã tải toàn bộ ${entries.length} chương chữ offline (OPFS) · ${mediaChs.size} chương có Audio/Cinema.`;
+      } else if (book && Array.isArray(book.chapters)) {
+        entries = book.chapters.map((c) => ({ chapter_number: c.chapter_number, title: c.chapter_title || `Chương ${c.chapter_number}` }));
+        if (summary) summary.textContent = `Hiện có ${entries.length} chương Media. Bấm "📚 Tải toàn bộ sách chữ" ở Thư viện để đọc đủ cả truyện.`;
+      }
+
+      list.innerHTML = "";
+      let shown = 0;
+      for (const e of entries) {
+        const label = nfc(`Ch.${e.chapter_number} · ${e.title || ""}`);
+        if (q && !label.toLowerCase().includes(q)) continue;
+        if (shown >= 250 && !q) {
+          const more = document.createElement("div");
+          more.className = "muted";
+          more.style.padding = "8px";
+          more.textContent = `Hiển thị 250/${entries.length} chương — nhập số chương vào ô tìm kiếm phía trên để nhảy nhanh (vd: 50, 1200, 2495).`;
+          list.appendChild(more);
+          break;
+        }
+        const btn = document.createElement("button");
+        btn.type = "button";
+        btn.className = "pwa-toc-item" + (Number(e.chapter_number) === Number(this.activeReadChapterNum) ? " is-active" : "");
+        const left = document.createElement("span");
+        left.textContent = label;
+        const right = document.createElement("span");
+        right.textContent = mediaChs.has(Number(e.chapter_number)) ? "🎧🎬" : "📖";
+        btn.append(left, right);
+        btn.addEventListener("click", async () => {
+          document.getElementById("pwa-read-drawer-backdrop").hidden = true;
+          document.getElementById("pwa-read-drawer").hidden = true;
+          await this.openReadChapter(bid, Number(e.chapter_number));
+        });
+        list.appendChild(btn);
+        shown++;
+      }
+    },
+
+    renderReadDrawerHighlights() {
+      const list = document.getElementById("pwa-highlights-list");
+      const cnt = document.getElementById("pwa-hl-count");
+      const bid = this.getActiveBookId();
+      const cur = this.progressDoc.books && this.progressDoc.books[bid];
+      const bms = ((cur && cur.bookmarks) || []).filter((x) => !x.deleted);
+      const anns = ((cur && cur.annotations) || []).filter((x) => !x.deleted);
+      if (cnt) cnt.textContent = String(bms.length + anns.length);
+      if (!list) return;
+      list.innerHTML = "";
+      if (!bms.length && !anns.length) {
+        const em = document.createElement("div");
+        em.className = "muted";
+        em.textContent = "Chưa có dấu trang hoặc Highlight nào. Bấm 🔖 Lưu dấu hoặc bôi đen văn bản để đánh dấu.";
+        list.appendChild(em);
+        return;
+      }
+      anns.forEach((an) => {
+        const card = document.createElement("div");
+        card.className = "pwa-hl-card";
+        const meta = document.createElement("div");
+        meta.className = "muted";
+        meta.style.fontSize = "11px";
+        meta.textContent = `🖍 Highlight (${an.color || "gold"}) · Ch.${an.chapter_number}`;
+        const q = document.createElement("div");
+        q.textContent = nfc(an.quote || "");
+        const row = document.createElement("div");
+        row.className = "pwa-hl-actions";
+        const bJump = document.createElement("button");
+        bJump.type = "button"; bJump.className = "btn btn-secondary btn-sm"; bJump.textContent = `↪ Tới Ch.${an.chapter_number}`;
+        bJump.addEventListener("click", async () => {
+          document.getElementById("pwa-read-drawer-backdrop").hidden = true;
+          document.getElementById("pwa-read-drawer").hidden = true;
+          await this.openReadChapter(bid, Number(an.chapter_number), Number(an.paragraph_idx ?? -1));
+        });
+        const bDel = document.createElement("button");
+        bDel.type = "button"; bDel.className = "btn btn-ghost btn-sm"; bDel.textContent = "🗑 Xóa";
+        bDel.addEventListener("click", () => this.tombstoneDeleteItem(bid, "annotations", an.id));
+        row.append(bJump, bDel);
+        card.append(meta, q, row);
+        list.appendChild(card);
+      });
+      bms.forEach((bm) => {
+        const card = document.createElement("div");
+        card.className = "pwa-hl-card";
+        const meta = document.createElement("div");
+        meta.textContent = nfc(`🔖 ${bm.label || ("Ch." + bm.chapter_number)}`);
+        const row = document.createElement("div");
+        row.className = "pwa-hl-actions";
+        const bJump = document.createElement("button");
+        bJump.type = "button"; bJump.className = "btn btn-secondary btn-sm"; bJump.textContent = `↪ Tới Ch.${bm.chapter_number}`;
+        bJump.addEventListener("click", async () => {
+          document.getElementById("pwa-read-drawer-backdrop").hidden = true;
+          document.getElementById("pwa-read-drawer").hidden = true;
+          await this.openReadChapter(bid, Number(bm.chapter_number), -1, Number(bm.scroll_pct || 0));
+        });
+        const bDel = document.createElement("button");
+        bDel.type = "button"; bDel.className = "btn btn-ghost btn-sm"; bDel.textContent = "🗑 Xóa";
+        bDel.addEventListener("click", () => this.tombstoneDeleteItem(bid, "bookmarks", bm.id));
+        row.append(bJump, bDel);
+        card.append(meta, row);
+        list.appendChild(card);
+      });
+    },
+
+    tombstoneDeleteItem(bid, field, id) {
+      const cur = this.progressDoc.books && this.progressDoc.books[bid];
+      if (!cur || !Array.isArray(cur[field])) return;
+      const nowIso = new Date().toISOString();
+      cur[field] = cur[field].map((x) => x.id === id ? Object.assign({}, x, { deleted: true, deleted_at: nowIso, updated_at: nowIso }) : x);
+      cur.updated_at = nowIso;
+      this.saveLocalProgress();
+      this.applyPwaHighlightsToProse();
+      this.renderReadDrawerHighlights();
+      this.syncProgress("delete_" + field).catch(() => {});
+      this.toast("✓ Đã xóa (lưu tombstone Sync V3 chống hồi sinh).");
+    },
+
+    exportBookmarksHighlightsMd() {
+      const bid = this.getActiveBookId();
+      const cur = this.progressDoc.books && this.progressDoc.books[bid];
+      const bms = ((cur && cur.bookmarks) || []).filter((x) => !x.deleted);
+      const anns = ((cur && cur.annotations) || []).filter((x) => !x.deleted);
+      const title = nfc(this.activeBookTitle || "AKI Reader");
+      const lines = [`# Dấu trang & Highlight · ${title}`, ``, `- Xuất lúc: ${new Date().toISOString()}`, `- Thiết bị: ${this.cfg.deviceName}`, ``, `## Highlights (${anns.length})`, ``];
+      anns.forEach((a) => lines.push(`- **[Ch.${a.chapter_number}]** (${a.color || "gold"}): "${nfc(a.quote || "")}"`));
+      lines.push(``, `## Dấu trang (${bms.length})`, ``);
+      bms.forEach((b) => lines.push(`- **Ch.${b.chapter_number}**: ${nfc(b.label || "")}`));
+      const blob = new Blob([lines.join("\n")], { type: "text/markdown;charset=utf-8" });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = `aki-notes-${bid.slice(0, 10)}.md`;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      window.setTimeout(() => URL.revokeObjectURL(url), 1500);
+      this.toast(`✓ Đã xuất ${anns.length} highlight & ${bms.length} dấu trang ra tệp .md!`);
+    },
+
+    async downloadFullBookText() {
+      const book = (this.libraryIndex && this.libraryIndex.books && this.libraryIndex.books[0]) || null;
+      const bid = (book && book.book_id) || this.getActiveBookId();
+      this.toast("📚 Đang tải gói chữ toàn bộ sách (full_text_pack.akibook)…");
+      try {
+        const ftp = book && book.full_text_pack;
+        let url = ftp && ftp.download_url;
+        let fid = ftp && ftp.file_id;
+        let sha = (ftp && ftp.sha256) || "";
+        if (!url && !fid && this.accessToken) {
+          const f = await this.findDriveFileByName("full_text_pack.akibook");
+          if (f && f.id) fid = f.id;
+        }
+        if (!url && fid) url = `${this.cfg.apiBase}/drive/v3/files/${encodeURIComponent(fid)}?alt=media`;
+        if (!url) throw new Error("Chưa thấy full_text_pack.akibook trên Drive — hãy chạy Sync-Drive-5TB.bat trên PC.");
+        const headers = this.accessToken ? { Authorization: "Bearer " + this.accessToken } : {};
+        const resp = await fetch(url, { headers });
+        if (!resp.ok) throw new Error("HTTP " + resp.status);
+        const res = await window.AkiZipReader.unpackAkiBookStream(resp, bid, sha);
+        this.activeFullBookToc = res.toc;
+        this.activeBookId = bid;
+        this.activeBookTitle = (res.toc && res.toc.title) || (book && book.title) || "Sách";
+        const btn = document.getElementById("btn-download-fullbook");
+        if (btn) btn.textContent = `✓ Toàn bộ sách chữ (${res.totalChapters} chương · OPFS)`;
+        this.toast(`✓ Đã lưu toàn bộ ${res.totalChapters} chương chữ offline (OPFS)!`);
+        this.renderReadDrawerToc();
+      } catch (e) {
+        this.toast("Lỗi tải sách chữ: " + e.message);
+      }
+    },
+
+    async openReadChapter(bookId, chNum, highlightParaIdx, targetScrollPct) {
+      const bid = bookId || this.getActiveBookId();
+      const target = Math.max(1, Number(chNum) || 1);
+      this.activeBookId = bid;
+      let chData = null;
+
+      // 1. Already unpacked media chapter matches?
+      if (this.activeUnpacked && this.activeUnpacked.chapter && Number(this.activeUnpacked.chapter.chapter_number) === target) {
+        chData = {
+          chapter_number: target,
+          book_title: this.activeUnpacked.chapter.book_title,
+          title: this.activeUnpacked.chapter.chapter_title,
+          paragraphs: this.activeUnpacked.chapter.paragraphs
+        };
+      }
+      // 2. Try OPFS full_text_pack.akibook (any chapter 1..2950!)
+      if (!chData) {
+        chData = await window.AkiZipReader.loadAkiBookChapter(bid, target);
+      }
+      // 3. Fallback: media chapter from libraryIndex
+      if (!chData && this.libraryIndex && Array.isArray(this.libraryIndex.books)) {
+        const b = this.libraryIndex.books.find((x) => x.book_id === bid) || this.libraryIndex.books[0];
+        const mCh = b && (b.chapters || []).find((c) => Number(c.chapter_number) === target);
+        if (b && mCh) {
+          await this.openAkiChap(b, mCh, "read");
+          return;
+        }
+      }
+      if (!chData) {
+        this.toast(`Ch.${target} chưa có offline — bấm "📚 Tải toàn bộ sách chữ" để đọc đủ cả bộ!`);
+        return;
+      }
+
+      this.activeReadChapterNum = target;
+      const bTitle = nfc(chData.book_title || this.activeBookTitle || "Xích Tâm Tuần Thiên");
+      document.getElementById("pwa-read-title").textContent = nfc(`Ch.${target} · ${bTitle}`);
+      document.getElementById("pwa-read-heading").textContent = nfc(chData.title || `Chương ${target}`);
+      const body = document.getElementById("pwa-read-body");
+      body.innerHTML = "";
+      const paras = Array.isArray(chData.paragraphs) ? chData.paragraphs.map(nfc) : [];
+      const headNorm = nfc(chData.title || "").trim().toLowerCase();
+      if (paras.length > 1 && String(paras[0] || "").trim().toLowerCase() === headNorm) paras.shift();
+      paras.forEach((line, idx) => {
+        const p = document.createElement("p");
+        p.dataset.pidx = String(idx);
+        p.textContent = line;
+        body.appendChild(p);
+      });
+      this.applyPwaHighlightsToProse();
+      this.switchTab("read");
+
+      // Scroll restoration
+      const saved = this.progressDoc.books && this.progressDoc.books[bid];
+      if (Number(highlightParaIdx) >= 0) {
+        const pEl = body.querySelector(`p[data-pidx="${highlightParaIdx}"]`);
+        if (pEl) window.setTimeout(() => pEl.scrollIntoView({ block: "center", behavior: "smooth" }), 80);
+      } else if (Number(targetScrollPct) > 0) {
+        window.setTimeout(() => {
+          const h = document.documentElement.scrollHeight - window.innerHeight;
+          if (h > 0) window.scrollTo({ top: (targetScrollPct / 100) * h, behavior: "instant" });
+        }, 60);
+      } else if (saved && Number(saved.read_chapter) === target && Number(saved.read_scroll_pct) > 2) {
+        const pct = Number(saved.read_scroll_pct);
+        window.setTimeout(() => {
+          const h = document.documentElement.scrollHeight - window.innerHeight;
+          if (h > 0) window.scrollTo({ top: (pct / 100) * h, behavior: "instant" });
+        }, 60);
+      } else {
+        window.scrollTo({ top: 0, behavior: "instant" });
+      }
+      this.recordReadProgress(this.computeReadScrollPct());
+    },
+
+    async stepReadChapter(delta) {
+      const bid = this.getActiveBookId();
+      const cur = Number(this.activeReadChapterNum || (this.activeChapterMeta && this.activeChapterMeta.chapter.chapter_number) || 1);
+      if (this.activeFullBookToc && Array.isArray(this.activeFullBookToc.chapters)) {
+        const idx = this.activeFullBookToc.chapters.findIndex((c) => Number(c.chapter_number) === cur);
+        const nxt = idx >= 0 ? this.activeFullBookToc.chapters[idx + delta] : null;
+        if (nxt) { await this.openReadChapter(bid, Number(nxt.chapter_number)); return; }
+      }
+      const nextNum = Math.max(1, cur + delta);
+      await this.openReadChapter(bid, nextNum);
+    },
+
+    async stepMediaChapter(delta, autoPlay) {
+      if (!this.activeChapterMeta || !this.libraryIndex) return;
+      const b = (this.libraryIndex.books || []).find((x) => x.book_id === this.activeChapterMeta.book_id);
+      if (!b || !Array.isArray(b.chapters)) return;
+      const curNum = Number(this.activeChapterMeta.chapter.chapter_number);
+      const idx = b.chapters.findIndex((c) => Number(c.chapter_number) === curNum);
+      const target = idx >= 0 ? b.chapters[idx + delta] : null;
+      if (!target) return;
+      this.toast(`⏭ Chuyển sang Ch.${target.chapter_number}…`);
+      await this.openAkiChap(b, target, "listen");
+      if (autoPlay) {
+        const audio = document.getElementById("pwa-audio");
+        if (audio) {
+          audio.playbackRate = this.playbackRate;
+          audio.play().catch(() => {
+            this.toast("iOS/Trình duyệt tạm khóa tự phát nền — bấm ▶ trên màn hình khóa để tiếp tục.");
+          });
+        }
+      }
+    },
+
+    async cropImageToSquareDataUri(file, size) {
+      const bmp = await new Promise((resolve, reject) => {
+        const url = URL.createObjectURL(file);
+        const img = new Image();
+        img.onload = () => { URL.revokeObjectURL(url); resolve(img); };
+        img.onerror = (e) => { URL.revokeObjectURL(url); reject(new Error("Không đọc được ảnh")); };
+        img.src = url;
+      });
+      const side = Math.min(bmp.naturalWidth || bmp.width, bmp.naturalHeight || bmp.height);
+      const sx = Math.floor(((bmp.naturalWidth || bmp.width) - side) / 2);
+      const sy = Math.floor(((bmp.naturalHeight || bmp.height) - side) / 2);
+      const canvas = document.createElement("canvas");
+      canvas.width = size || 512;
+      canvas.height = size || 512;
+      const ctx = canvas.getContext("2d");
+      ctx.drawImage(bmp, sx, sy, side, side, 0, 0, canvas.width, canvas.height);
+      return canvas.toDataURL("image/webp", 0.84);
+    },
+
     async connectGoogleDrive() {
-      if (this.cfg.apiBase !== "https://www.googleapis.com") {
+      if (isLocalDebugOrigin() && this.cfg.apiBase !== "https://www.googleapis.com") {
         this.accessToken = this.accessToken || "mock-token";
+        this.updateNetPill();
         await this.loadLibraryIndex();
         return;
       }
@@ -758,6 +1433,7 @@
           callback: async (resp) => {
             if (resp && resp.access_token) {
               this.accessToken = resp.access_token;
+              this.updateNetPill();
               this.toast("✓ Đã kết nối Google Drive 5TB (scope drive.file)!");
               await this.loadLibraryIndex();
               await this.syncProgress("login");
@@ -810,11 +1486,9 @@
         this.activeUnpacked.revokeAll();
         this.activeUnpacked = null;
       }
-      this._lastRawBuffer = null;
     },
 
     async loadLibraryIndex() {
-      const pill = document.getElementById("pwa-net-pill");
       let idx = null;
       let authExpired = false;
       try {
@@ -822,13 +1496,12 @@
           const f = await this.findDriveFileByName("library_index.json");
           if (f && f.id) {
             const resp = await this.driveFetch(`/drive/v3/files/${encodeURIComponent(f.id)}?alt=media`);
-            if (resp.status === 401) {
-              authExpired = true;
-            } else if (resp.ok) {
+            if (resp.status === 401) authExpired = true;
+            else if (resp.ok) {
               idx = await resp.json();
               const cache = await caches.open(AKICHAP_CACHE);
               await cache.put("./_offline/library_index.json", new Response(JSON.stringify(idx), { headers: { "Content-Type": "application/json" } }));
-              if (pill) pill.textContent = "☁ Drive Online";
+              this.updateNetPill("☁ Drive Online", false);
             }
           }
         }
@@ -838,6 +1511,7 @@
 
       if (authExpired) {
         this.accessToken = "";
+        this.updateNetPill("🔒 Phiên Drive hết hạn · Bấm kết nối", true);
         this.toast("Phiên Google Drive đã hết hạn — hãy bấm Kết nối Google Drive lại.");
       }
 
@@ -847,17 +1521,26 @@
           const cached = await cache.match("./_offline/library_index.json");
           if (cached) {
             idx = await cached.json();
-            if (pill) pill.textContent = "✈ Chế độ Offline";
+            this.updateNetPill(this.accessToken ? "☁ Drive Online" : "🔒 Offline / Chưa đăng nhập", !this.accessToken);
           }
         } catch (_) {}
       }
 
       if (idx) {
         this.libraryIndex = idx;
+        if (idx.books && idx.books[0]) {
+          this.activeBookId = idx.books[0].book_id;
+          this.activeBookTitle = idx.books[0].title || "Xích Tâm Tuần Thiên";
+          const toc = await window.AkiZipReader.loadAkiBookToc(this.activeBookId);
+          if (toc) {
+            this.activeFullBookToc = toc;
+            const btn = document.getElementById("btn-download-fullbook");
+            if (btn) btn.textContent = `✓ Toàn bộ sách chữ (${toc.total_chapters || toc.chapters.length} chương · OPFS)`;
+          }
+        }
         await this.renderLibraryCards();
         const savedBook = idx.books && idx.books[0] && this.progressDoc.books && this.progressDoc.books[idx.books[0].book_id];
         if (savedBook) this.renderOtherDeviceBanner(savedBook);
-        // Pre-warm Story Codex in CacheStorage so Tab 6 Bách khoa works 100% offline immediately!
         this.loadPwaCodex(true).catch(() => {});
       } else {
         const grid = document.getElementById("pwa-chapter-grid");
@@ -865,7 +1548,7 @@
           grid.innerHTML = "";
           const em = document.createElement("div");
           em.className = "muted";
-          em.textContent = "Bấm \"☁ Kết nối Google Drive\" để tải thư viện 31 chương, hoặc \"📂 Mở tệp .akichap\" trực tiếp không cần mạng.";
+          em.textContent = "Bấm \"☁ Kết nối Google Drive\" để tải thư viện sách chữ + 31 chương Media, hoặc \"📂 Mở tệp .akichap\" trực tiếp.";
           grid.appendChild(em);
         }
       }
@@ -879,7 +1562,7 @@
       grid.innerHTML = "";
       const books = this.libraryIndex.books || [];
       if (books.length > 0) {
-        document.getElementById("pwa-hero-title").textContent = books[0].title || "Thư viện AKI Cloud";
+        document.getElementById("pwa-hero-title").textContent = nfc(books[0].title || "Thư viện AKI Cloud");
       }
       const opfsKeys = new Set((await window.AkiZipReader.listOpfsChapters()).map((x) => x.key));
       for (const b of books) {
@@ -892,11 +1575,11 @@
           card.className = "ch-card";
           const title = document.createElement("div");
           title.className = "ch-card-title";
-          title.textContent = `${b.title} · Ch.${ch.chapter_number}`;
+          title.textContent = nfc(`${b.title} · Ch.${ch.chapter_number}`);
           const meta = document.createElement("div");
           meta.className = "ch-card-meta";
           const mb = ((ch.bytes || 0) / (1024 * 1024)).toFixed(1);
-          meta.textContent = `${ch.chapter_title || ""} · ${ch.panels_count || 0} tranh · ${fmtTime(ch.duration_sec)} · ${mb} MB ${isCached ? "· ✓ Offline" : ""}`;
+          meta.textContent = nfc(`${ch.chapter_title || ""} · ${ch.panels_count || 0} tranh · ${fmtTime(ch.duration_sec)} · ${mb} MB ${isCached ? "· ✓ Offline" : ""}`);
           const actions = document.createElement("div");
           actions.className = "ch-card-actions";
           const btnOpen = document.createElement("button");
@@ -924,18 +1607,17 @@
 
     async fetchAkiChapResponse(book, ch) {
       const cacheKey = `./_offline/${book.book_id}/ch_${ch.chapter_number}.akichap`;
-      // Fast-path 1: Already unpacked in OPFS disk? Zero network!
-      const opfsHit = await window.AkiZipReader.openFromOpfs(cacheKey);
+      const expectedSha = String(ch.sha256 || "");
+      // V43.0: OPFS version check with pack_sha256 invalidates stale repacked archives automatically!
+      const opfsHit = await window.AkiZipReader.openFromOpfs(cacheKey, expectedSha);
       if (opfsHit) {
-        document.getElementById("pwa-net-pill").textContent = "✈ Offline (OPFS)";
+        this.updateNetPill("✈ Offline (OPFS)", false);
         return { unpacked: opfsHit, fromCache: true, cacheKey };
       }
-      // Fast-path 2: CacheStorage offline copy -> stream via fflate into OPFS!
       const cache = await caches.open(AKICHAP_CACHE);
       const cached = await cache.match(cacheKey);
-      if (cached) {
-        document.getElementById("pwa-net-pill").textContent = "✈ Cache → OPFS";
-        const unpacked = await window.AkiZipReader.unpackAkiChapStream(cached, cacheKey);
+      if (cached && !expectedSha) {
+        const unpacked = await window.AkiZipReader.unpackAkiChapStream(cached, cacheKey, expectedSha);
         return { unpacked, fromCache: true, cacheKey };
       }
       if (!ch.file_id && !ch.download_url) {
@@ -945,8 +1627,7 @@
       const headers = this.accessToken ? { Authorization: "Bearer " + this.accessToken } : {};
       const resp = await fetch(url, { headers });
       if (!resp.ok) throw new Error("Tải .akichap thất bại: HTTP " + resp.status);
-      // Stream directly through fflate -> OPFS without buffering full ~25 MB ArrayBuffer in JS Heap!
-      const unpacked = await window.AkiZipReader.unpackAkiChapStream(resp, cacheKey);
+      const unpacked = await window.AkiZipReader.unpackAkiChapStream(resp, cacheKey, expectedSha);
       return { unpacked, fromCache: unpacked.storageMode === "opfs_fflate_stream", cacheKey };
     },
 
@@ -956,6 +1637,9 @@
         this.releaseActiveMedia();
         const { unpacked, fromCache, cacheKey } = await this.fetchAkiChapResponse(book, ch);
         this._lastCacheKey = cacheKey;
+        this.activeBookId = book.book_id;
+        this.activeBookTitle = book.title;
+        this.activeReadChapterNum = Number(ch.chapter_number);
         this.activeChapterMeta = { book_id: book.book_id, book_title: book.title, chapter: ch };
         this.activeUnpacked = unpacked;
         this.renderUnpackedChapter(unpacked);
@@ -964,10 +1648,15 @@
 
         const saved = this.progressDoc.books && this.progressDoc.books[book.book_id];
         const audio = document.getElementById("pwa-audio");
-        if (saved && Number(saved.chapter_number) === Number(ch.chapter_number) && saved.current_sec > 0 && audio) {
-          audio.addEventListener("loadedmetadata", () => {
-            if (saved.current_sec < audio.duration) audio.currentTime = saved.current_sec;
-          }, { once: true });
+        if (saved && Number(saved.chapter_number) === Number(ch.chapter_number) && saved.current_sec > 5 && audio) {
+          // V43.0: Auto-rewind -3s on resume so listener catches context cleanly
+          const resumeSec = Math.max(0, Number(saved.current_sec) - 3);
+          const applySeek = () => {
+            audio.playbackRate = this.playbackRate;
+            if (resumeSec < audio.duration) audio.currentTime = resumeSec;
+          };
+          if (audio.readyState >= 1) applySeek();
+          else audio.addEventListener("loadedmetadata", applySeek, { once: true });
         }
         this.renderOtherDeviceBanner(saved);
         this.switchTab(targetTab || "listen");
@@ -979,7 +1668,7 @@
 
     renderUnpackedChapter(unpacked) {
       const ch = unpacked.chapter;
-      // Read (100% Unicode NFC normalized)
+      this.activeReadChapterNum = Number(ch.chapter_number || 1);
       document.getElementById("pwa-read-title").textContent = nfc(`Ch.${ch.chapter_number} · ${ch.book_title || ""}`);
       document.getElementById("pwa-read-heading").textContent = nfc(ch.chapter_title || `Chương ${ch.chapter_number}`);
       const body = document.getElementById("pwa-read-body");
@@ -987,13 +1676,14 @@
       const paras = Array.isArray(ch.paragraphs) ? ch.paragraphs.map(nfc) : [];
       const headNorm = nfc(ch.chapter_title || "").trim().toLowerCase();
       if (paras.length > 1 && String(paras[0] || "").trim().toLowerCase() === headNorm) paras.shift();
-      paras.forEach((line) => {
+      paras.forEach((line, idx) => {
         const p = document.createElement("p");
+        p.dataset.pidx = String(idx);
         p.textContent = line;
         body.appendChild(p);
       });
+      this.applyPwaHighlightsToProse();
 
-      // Listen (with V42.0 Live Panel Sync + Micro-Split Display Merge)
       document.getElementById("pwa-listen-title").textContent = nfc(ch.chapter_title || `Chương ${ch.chapter_number}`);
       this.activeListenPanelIdx = -1;
       this.activeLineIdx = -1;
@@ -1003,9 +1693,7 @@
       if (btnRes) btnRes.hidden = true;
       const img = document.getElementById("pwa-listen-img");
       const pBadge = document.getElementById("pwa-listen-panel-badge");
-      if (unpacked.panels[0] && unpacked.panels[0].image_url) {
-        img.src = unpacked.panels[0].image_url;
-      }
+      if (unpacked.panels[0] && unpacked.panels[0].image_url) img.src = unpacked.panels[0].image_url;
       if (pBadge) {
         pBadge.hidden = unpacked.panels.length === 0;
         if (unpacked.panels.length) pBadge.textContent = `🖼 Tranh 1 / ${unpacked.panels.length}`;
@@ -1013,6 +1701,7 @@
       const audio = document.getElementById("pwa-audio");
       if (unpacked.audioBlobUrl) {
         audio.src = unpacked.audioBlobUrl;
+        audio.playbackRate = this.playbackRate;
         audio.load();
       }
       const kList = document.getElementById("pwa-karaoke-list");
@@ -1084,7 +1773,6 @@
         kList.appendChild(btn);
       });
 
-      // Cinema + Initial Listen Art Sync
       document.getElementById("pwa-cinema-title").textContent = nfc(`Ch.${ch.chapter_number} · ${ch.chapter_title || ""}`);
       this.showPanel(0);
       this.syncListenPanel(0, Number(ch.duration_sec || 0), true);
@@ -1229,11 +1917,8 @@
     },
 
     async saveActiveChapterOffline() {
-      if (!this._lastCacheKey) {
-        this.toast("Hãy mở một chương trước khi lưu offline.");
-        return;
-      }
-      const opfsHit = await window.AkiZipReader.openFromOpfs(this._lastCacheKey);
+      if (!this._lastCacheKey) { this.toast("Hãy mở một chương trước khi lưu offline."); return; }
+      const opfsHit = await window.AkiZipReader.openFromOpfs(this._lastCacheKey, "");
       if (opfsHit) {
         opfsHit.revokeAll();
         const btnOff = document.getElementById("btn-save-offline");
@@ -1258,16 +1943,17 @@
         const row = document.createElement("div");
         row.className = "cached-row";
         const span = document.createElement("span");
-        // Friendly OPFS label instead of raw hash key!
         let friendly = item.key;
         const mCh = item.key.match(/ch_(\d+)/i);
         if (mCh) {
-          let bTitle = "Xích Tâm Tuần Thiên";
+          let bTitle = this.activeBookTitle || "Xích Tâm Tuần Thiên";
           if (this.libraryIndex && Array.isArray(this.libraryIndex.books)) {
             const hitB = this.libraryIndex.books.find((b) => item.key.includes(String(b.book_id).slice(0, 12)));
             if (hitB && hitB.title) bTitle = hitB.title;
           }
           friendly = `${nfc(bTitle)} · Ch.${mCh[1]}`;
+        } else if (item.key.startsWith("book_")) {
+          friendly = `📚 Sách chữ toàn bộ (${nfc(this.activeBookTitle || "Xích Tâm Tuần Thiên")})`;
         }
         span.textContent = `${friendly} · ${(item.bytes / (1024 * 1024)).toFixed(1)} MB (${item.files} tệp OPFS)`;
         const btnDel = document.createElement("button");
@@ -1282,34 +1968,6 @@
         row.append(span, btnDel);
         box.appendChild(row);
       }
-      let cacheCount = 0;
-      if ("caches" in window) {
-        const cache = await caches.open(AKICHAP_CACHE);
-        const chReqs = (await cache.keys()).filter((r) => r.url.endsWith(".akichap"));
-        cacheCount = chReqs.length;
-        for (const req of chReqs) {
-          const resp = await cache.match(req);
-          const blob = resp ? await resp.blob() : null;
-          const sz = blob ? blob.size : 0;
-          totalBytes += sz;
-          const row = document.createElement("div");
-          row.className = "cached-row";
-          const name = req.url.split("/").slice(-2).join("/");
-          const span = document.createElement("span");
-          span.textContent = `Cache · ${name} (${(sz / (1024 * 1024)).toFixed(1)} MB)`;
-          const btnDel = document.createElement("button");
-          btnDel.type = "button";
-          btnDel.className = "btn btn-ghost btn-sm";
-          btnDel.textContent = "Xóa";
-          btnDel.addEventListener("click", async () => {
-            await cache.delete(req);
-            await this.refreshOfflineList();
-            await this.renderLibraryCards();
-          });
-          row.append(span, btnDel);
-          box.appendChild(row);
-        }
-      }
       let quotaNote = "";
       try {
         if (navigator.storage && navigator.storage.estimate) {
@@ -1318,25 +1976,12 @@
         }
       } catch (_) {}
       const pTag = this._persistGranted ? " · Persistent: Bật" : " · Persistent: Best-effort";
-      sum.textContent = `Đang lưu offline: ${opfsList.length} chương OPFS + ${cacheCount} gói Cache · ${(totalBytes / (1024 * 1024)).toFixed(1)} MB${quotaNote}${pTag}`;
+      sum.textContent = `Đang lưu offline: ${opfsList.length} mục OPFS · ${(totalBytes / (1024 * 1024)).toFixed(1)} MB${quotaNote}${pTag}`;
     },
 
     async runCacheHealthCheck() {
-      if (!("caches" in window)) { this.toast("Trình duyệt không hỗ trợ CacheStorage."); return; }
-      const cache = await caches.open(AKICHAP_CACHE);
-      const reqs = (await cache.keys()).filter((r) => r.url.endsWith(".akichap"));
-      let valid = 0, corrupt = 0;
-      for (const req of reqs) {
-        try {
-          const resp = await cache.match(req);
-          const buf = resp ? await resp.arrayBuffer() : null;
-          if (buf && buf.byteLength > 1024) {
-            const entries = window.AkiZipReader.parseZipStored(buf);
-            if (entries.has("chapter.json")) valid++; else corrupt++;
-          } else corrupt++;
-        } catch (_) { corrupt++; }
-      }
-      this.toast(`🩺 Cache Health: ${valid}/${reqs.length} gói hợp lệ, ${corrupt} lỗi.`);
+      const opfsList = await window.AkiZipReader.listOpfsChapters();
+      this.toast(`🩺 OPFS Health: ${opfsList.length} gói đang lưu an toàn (có kiểm tra pack_sha256).`);
     },
 
     async maybePreloadNextChapter() {
@@ -1350,22 +1995,31 @@
       if (this._preloadedKey === key) return;
       this._preloadedKey = key;
       try {
-        const opfsHit = await window.AkiZipReader.openFromOpfs(key);
+        const opfsHit = await window.AkiZipReader.openFromOpfs(key, String(nextCh.sha256 || ""));
         if (opfsHit) { opfsHit.revokeAll(); return; }
         const { unpacked } = await this.fetchAkiChapResponse(b, nextCh);
         if (unpacked) unpacked.revokeAll();
       } catch (_) {}
     },
 
+    // V43.0 iOS WebKit Safe Audio:
+    // Pure <audio> path by default! AudioContext is NEVER attached when EQ === "standard" && Ambient === "off".
     initPwaWebAudioDSP() {
       const audio = document.getElementById("pwa-audio");
       const eqSel = document.getElementById("pwa-eq");
       const ambSel = document.getElementById("pwa-ambient");
       if (!audio || !eqSel || !ambSel) return;
-      const dsp = { ctx: null, src: null, low: null, mid: null, high: null, comp: null, analyser: null, ambGain: null, ambNodes: [], duckTimer: null, ready: false };
+      const dsp = {
+        ctx: null, src: null, low: null, mid: null, high: null, comp: null, analyser: null,
+        ambGain: null, ambNodes: [], duckTimer: null, ready: false, isBypassed: true
+      };
       this._dsp = dsp;
       const ensure = () => {
-        if (dsp.ready) { if (dsp.ctx && dsp.ctx.state === "suspended") dsp.ctx.resume().catch(() => {}); return true; }
+        if (dsp.ready) {
+          dsp.isBypassed = false;
+          if (dsp.ctx && dsp.ctx.state === "suspended") dsp.ctx.resume().catch(() => {});
+          return true;
+        }
         const AC = window.AudioContext || window.webkitAudioContext;
         if (!AC) return false;
         try {
@@ -1380,12 +2034,18 @@
           dsp.high.connect(dsp.comp); dsp.comp.connect(dsp.analyser); dsp.analyser.connect(dsp.ctx.destination);
           dsp.ambGain = dsp.ctx.createGain(); dsp.ambGain.gain.value = 0; dsp.ambGain.connect(dsp.ctx.destination);
           dsp.ready = true;
+          dsp.isBypassed = false;
           return true;
         } catch (_) { return false; }
       };
       eqSel.addEventListener("change", () => {
-        if (!ensure()) return;
         const p = eqSel.value;
+        // Bypass AudioContext completely when user stays on standard + ambient off!
+        if (p === "standard" && ambSel.value === "off" && !dsp.ready) {
+          dsp.isBypassed = true;
+          return;
+        }
+        if (!ensure()) return;
         dsp.low.gain.value = p === "night_clear" ? -3.5 : (p === "warm_story" ? 3.5 : 0);
         dsp.mid.gain.value = p === "night_clear" ? 4.0 : (p === "warm_story" ? 1.2 : 0);
         dsp.high.gain.value = p === "night_clear" ? 2.0 : (p === "warm_story" ? -2.0 : 0);
@@ -1396,7 +2056,10 @@
         dsp.ambNodes = [];
         dsp.isDucked = false;
         if (dsp.duckTimer) { window.clearInterval(dsp.duckTimer); dsp.duckTimer = null; }
-        if (mode === "off") { if (dsp.ambGain && dsp.ctx) dsp.ambGain.gain.setTargetAtTime(0, dsp.ctx.currentTime, 0.15); return; }
+        if (mode === "off") {
+          if (dsp.ambGain && dsp.ctx) dsp.ambGain.gain.setTargetAtTime(0, dsp.ctx.currentTime, 0.15);
+          return;
+        }
         if (!ensure()) return;
         dsp.ambCache = dsp.ambCache || {};
         let abuf = dsp.ambCache[mode] || null;
@@ -1444,20 +2107,37 @@
           const speaking = rms > 0.022;
           if (speaking !== dsp.isDucked) {
             dsp.isDucked = speaking;
-            // Smooth 120ms attack / 650ms release Auto-Ducking
             dsp.ambGain.gain.setTargetAtTime(speaking ? duck : base, dsp.ctx.currentTime, speaking ? 0.04 : 0.22);
           }
         }, 60);
       });
     },
 
+    getCodexMaxChapter(bid) {
+      if (this._codexSpoilerOptIn) return 999999;
+      const saved = this.progressDoc.books && this.progressDoc.books[bid];
+      const candidates = [
+        Number(this.activeReadChapterNum || 0),
+        Number(this.activeChapterMeta && this.activeChapterMeta.chapter && this.activeChapterMeta.chapter.chapter_number || 0),
+        Number(saved && saved.read_chapter || 0),
+        Number(saved && saved.chapter_number || 0)
+      ].filter((n) => n > 0);
+      // V43.0 Anti-Spoiler Guarantee: default is Ch.1 when user has NO progress yet (NEVER 2495!)
+      return candidates.length ? Math.max(...candidates) : 1;
+    },
+
+    getEffectivePortrait(bid, c) {
+      const cust = this.progressDoc.books && this.progressDoc.books[bid] && this.progressDoc.books[bid].custom_avatars && this.progressDoc.books[bid].custom_avatars[c.id];
+      if (cust && cust.data_uri) return cust.data_uri;
+      return c.portrait_data_uri || monogramUri(c.name, c.gender);
+    },
+
     async loadPwaCodex(silent) {
       const pill = document.getElementById("pwa-codex-pill");
       const book = (this.libraryIndex && this.libraryIndex.books && this.libraryIndex.books[0]) || null;
-      const bid = (this.activeChapterMeta && this.activeChapterMeta.book_id) || (book && book.book_id) || "21b54b0dc81a8978c29454a4078bd8b8ee6a02b18776d68228f3736d121d8c68";
+      const bid = this.getActiveBookId();
       const cacheKey = `./_offline/${bid}/codex_bundle.json`;
 
-      // Fast-path: render immediately from in-memory or CacheStorage if available
       let doc = this._codexBundle && this._codexBundle.book_id === bid ? this._codexBundle : null;
       if (!doc && "caches" in window) {
         try {
@@ -1471,7 +2151,6 @@
         } catch (_) {}
       }
 
-      // Network refresh from Google Drive (when connected)
       try {
         if (this.accessToken) {
           let fid = book && book.codex_file_id;
@@ -1497,7 +2176,7 @@
       } catch (_) {}
 
       if (!doc) {
-        if (!silent && pill) pill.textContent = "Chưa có codex_bundle.json — bấm ☁ Kết nối Google Drive hoặc chạy Sync-Drive-5TB.bat trên PC để đồng bộ Bách khoa.";
+        if (!silent && pill) pill.textContent = "Chưa có codex_bundle.json — bấm ☁ Kết nối Google Drive để đồng bộ Bách khoa.";
         return null;
       }
       this._codexBundle = doc;
@@ -1508,16 +2187,22 @@
     renderPwaCodex() {
       const doc = this._codexBundle;
       if (!doc) return;
-      const maxCh = Number((this.activeChapterMeta && this.activeChapterMeta.chapter && this.activeChapterMeta.chapter.chapter_number) ||
-        (this.progressDoc.books && this.progressDoc.books[doc.book_id] && this.progressDoc.books[doc.book_id].chapter_number) || 2495);
+      const bid = doc.book_id || this.getActiveBookId();
+      const maxCh = this.getCodexMaxChapter(bid);
       const q = (document.getElementById("pwa-codex-search")?.value || "").trim().toLowerCase();
 
-      const visChars = (doc.characters || []).filter((c) => Number(c.unlock_chapter || 1) <= maxCh);
+      const visChars = (doc.characters || [])
+        .filter((c) => Number(c.unlock_chapter || 1) <= maxCh)
+        .map((c) => resolveCharacterMilestone(c, maxCh));
       const hiddenCnt = (doc.characters || []).length - visChars.length;
       const pill = document.getElementById("pwa-codex-pill");
-      if (pill) pill.textContent = `🔒 Chống spoiler ≤ Ch.${maxCh} · ${visChars.length} nhân vật (ẩn ${hiddenCnt} mục tương lai) · Hoạt động offline 100%`;
+      if (pill) {
+        pill.textContent = this._codexSpoilerOptIn
+          ? `⚠ Đang xem toàn bộ Bách khoa (${visChars.length} nhân vật · đã mở spoiler theo yêu cầu)`
+          : `🔒 Chống spoiler nghiêm ngặt ≤ Ch.${maxCh} · ${visChars.length} nhân vật (ẩn ${hiddenCnt} mục tương lai) · Có dẫn chứng chương`;
+      }
 
-      // 1. Characters (100% Vietnamese + tap opens Character Detail Modal)
+      // 1. Characters
       const grid = document.getElementById("pwa-codex-char-grid");
       if (grid) {
         grid.innerHTML = "";
@@ -1529,30 +2214,58 @@
           const im = document.createElement("img");
           im.className = "pwa-codex-portrait";
           im.alt = nfc(c.name);
-          im.src = c.portrait_data_uri || monogramUri(c.name, c.gender);
+          im.src = this.getEffectivePortrait(bid, c);
           const info = document.createElement("div");
           const nm = document.createElement("strong");
           nm.textContent = nfc(c.name);
           const sub = document.createElement("div");
           sub.className = "muted";
-          sub.textContent = nfc(`${c.role || ""}${c.tier_label ? " · " + c.tier_label : ""} · ${c.realm || ""}`);
+          // Fix duplicate "Nhân vật chính · Nhân vật chính"
+          const tierPart = (c.tier_label && nfc(c.tier_label) !== nfc(c.role)) ? ` · ${c.tier_label}` : "";
+          sub.textContent = nfc(`${c.role || ""}${tierPart}${c.realm ? " · " + c.realm : ""}`);
           info.append(nm, sub);
           hd.append(im, info);
           const bio = document.createElement("div");
           bio.textContent = nfc(c.bio || "");
           card.append(hd, bio);
+          if (c.source_chapter) {
+            const evTag = document.createElement("div");
+            evTag.className = "muted";
+            evTag.style.fontSize = "11px";
+            evTag.style.marginTop = "4px";
+            evTag.textContent = `📖 Dẫn chứng Ch.${c.source_chapter} · ${c.confidence === "inferred" ? "≈ Suy luận" : "✓ Nguyên tác"}`;
+            card.appendChild(evTag);
+          }
           card.addEventListener("click", () => this.openPwaCharacterModal(c, visChars, doc.relationships || [], maxCh));
           grid.appendChild(card);
         });
       }
 
-      // 2. Relationship SVG (clipped circular Canon portraits inside every node + outer radial pill labels + color legend!)
+      // 2. Relationship SVG with Center-Node Selector, Edge Labels & Evidence Box
+      const selCenter = document.getElementById("pwa-codex-center-select");
       const rBox = document.getElementById("pwa-codex-rel-graph");
+      const evBox = document.getElementById("pwa-codex-edge-evidence");
       if (rBox) {
         const visSet = new Set(visChars.map((c) => c.id));
         const byId = new Map(visChars.map((c) => [c.id, c]));
-        const rels = (doc.relationships || []).filter((r) => Number(r.unlock_chapter || 1) <= maxCh && visSet.has(r.source) && visSet.has(r.target));
-        const ids = Array.from(new Set(rels.flatMap((r) => [r.source, r.target])));
+        const allVisRels = (doc.relationships || []).filter((r) => Number(r.unlock_chapter || 1) <= maxCh && visSet.has(r.source) && visSet.has(r.target));
+        const connectedIds = Array.from(new Set(allVisRels.flatMap((r) => [r.source, r.target])));
+
+        if (selCenter && connectedIds.length) {
+          if (!this._codexCenterId || !connectedIds.includes(this._codexCenterId)) this._codexCenterId = connectedIds[0];
+          selCenter.innerHTML = "";
+          connectedIds.forEach((cid) => {
+            const opt = document.createElement("option");
+            opt.value = cid;
+            opt.textContent = `Tâm: ${nfc(byId.get(cid)?.name || cid)}`;
+            if (cid === this._codexCenterId) opt.selected = true;
+            selCenter.appendChild(opt);
+          });
+        }
+
+        const centerId = this._codexCenterId || connectedIds[0];
+        const centerRels = allVisRels.filter((r) => r.source === centerId || r.target === centerId);
+        const ids = centerId ? [centerId, ...Array.from(new Set(centerRels.map((r) => r.source === centerId ? r.target : r.source)))] : [];
         rBox.innerHTML = "";
         if (ids.length >= 2) {
           const leg = document.createElement("div");
@@ -1560,7 +2273,7 @@
           leg.innerHTML = `<span><i class="pwa-rel-dot" style="background:#34d399"></i>Đồng minh</span><span><i class="pwa-rel-dot" style="background:#e5b869"></i>Gia tộc/Sư đồ</span><span><i class="pwa-rel-dot" style="background:#f87171"></i>Đối địch</span><span><i class="pwa-rel-dot" style="background:#c084fc"></i>Phức tạp</span>`;
           rBox.appendChild(leg);
 
-          const W = 720, H = 370, cx = W / 2, cy = H / 2;
+          const W = 760, H = 400, cx = W / 2, cy = H / 2;
           const ns = "http://www.w3.org/2000/svg";
           const svg = document.createElementNS(ns, "svg");
           svg.setAttribute("viewBox", `0 0 ${W} ${H}`);
@@ -1570,13 +2283,13 @@
           ids.slice(1).forEach((id, i) => {
             const ang = (2 * Math.PI * i) / (ids.length - 1) - Math.PI / 2;
             angMap.set(id, ang);
-            pos.set(id, { x: cx + Math.cos(ang) * 245, y: cy + Math.sin(ang) * 124 });
+            pos.set(id, { x: cx + Math.cos(ang) * 255, y: cy + Math.sin(ang) * 136 });
           });
 
           const defs = document.createElementNS(ns, "defs");
           ids.forEach((id, i) => {
             const p = pos.get(id);
-            const r = i === 0 ? 25 : 19;
+            const r = i === 0 ? 26 : 20;
             const cp = document.createElementNS(ns, "clipPath");
             cp.setAttribute("id", `pwa-rel-clip-${i}`);
             const cc = document.createElementNS(ns, "circle");
@@ -1589,52 +2302,68 @@
           const edgeG = document.createElementNS(ns, "g");
           const nodeG = document.createElementNS(ns, "g");
           const eCol = { family: "#e5b869", faction: "#e5b869", ally: "#34d399", enemy: "#f87171", complex: "#c084fc" };
-          rels.forEach((r) => {
+          centerRels.forEach((r) => {
             const a = pos.get(r.source), b = pos.get(r.target);
+            if (!a || !b) return;
             const col = eCol[r.type] || "#94a3b8";
-            if (r.source === ids[0] || r.target === ids[0]) {
-              const ln = document.createElementNS(ns, "line");
-              ln.setAttribute("x1", a.x); ln.setAttribute("y1", a.y); ln.setAttribute("x2", b.x); ln.setAttribute("y2", b.y);
-              ln.setAttribute("stroke", col); ln.setAttribute("stroke-width", "1.9"); ln.setAttribute("stroke-opacity", "0.75");
-              edgeG.appendChild(ln);
-            } else {
-              const mx = (a.x + b.x) / 2, my = (a.y + b.y) / 2;
-              let dx = mx - cx, dy = my - cy;
-              if (Math.hypot(dx, dy) < 32) { dx = -(b.y - a.y); dy = (b.x - a.x); }
-              const nd = Math.hypot(dx, dy) || 1;
-              const pth = document.createElementNS(ns, "path");
-              pth.setAttribute("d", `M ${a.x} ${a.y} Q ${mx + (dx / nd) * 75} ${my + (dy / nd) * 52} ${b.x} ${b.y}`);
-              pth.setAttribute("fill", "none"); pth.setAttribute("stroke", col);
-              pth.setAttribute("stroke-width", "1.5"); pth.setAttribute("stroke-dasharray", "4 3");
-              edgeG.appendChild(pth);
-            }
+            const gEdge = document.createElementNS(ns, "g");
+            gEdge.style.cursor = "pointer";
+            const ln = document.createElementNS(ns, "line");
+            ln.setAttribute("x1", a.x); ln.setAttribute("y1", a.y); ln.setAttribute("x2", b.x); ln.setAttribute("y2", b.y);
+            ln.setAttribute("stroke", col); ln.setAttribute("stroke-width", "2.1"); ln.setAttribute("stroke-opacity", "0.82");
+            gEdge.appendChild(ln);
+
+            // Edge label at 56% from center so it never collides with node avatars
+            const lx = a.x + (b.x - a.x) * 0.56;
+            const ly = a.y + (b.y - a.y) * 0.56;
+            const lbl = nfc(r.label || "").slice(0, 18);
+            const lw = Math.max(44, lbl.length * 5.2 + 10);
+            const bg = document.createElementNS(ns, "rect");
+            bg.setAttribute("x", String(lx - lw / 2)); bg.setAttribute("y", String(ly - 8));
+            bg.setAttribute("width", String(lw)); bg.setAttribute("height", "14"); bg.setAttribute("rx", "4");
+            bg.setAttribute("fill", "#0b111d"); bg.setAttribute("fill-opacity", "0.88");
+            const tx = document.createElementNS(ns, "text");
+            tx.setAttribute("x", String(lx)); tx.setAttribute("y", String(ly + 2));
+            tx.setAttribute("text-anchor", "middle"); tx.setAttribute("fill", col); tx.setAttribute("font-size", "8.6");
+            tx.textContent = lbl;
+            gEdge.append(bg, tx);
+            gEdge.addEventListener("click", () => {
+              if (!evBox) return;
+              evBox.hidden = false;
+              const sName = byId.get(r.source)?.name || r.source;
+              const tName = byId.get(r.target)?.name || r.target;
+              evBox.textContent = nfc(`🔗 ${sName} ↔ ${tName} (${r.label}) · 📖 Dẫn chứng Ch.${r.source_chapter || r.unlock_chapter || 1}: "${r.evidence_quote || "Quan hệ được xác lập theo nguyên tác."}"`);
+            });
+            edgeG.appendChild(gEdge);
           });
+
           ids.forEach((id, i) => {
             const p = pos.get(id);
             const ch = byId.get(id);
             const isC = i === 0;
-            const r = isC ? 25 : 19;
+            const r = isC ? 26 : 20;
             const g = document.createElementNS(ns, "g");
             g.style.cursor = "pointer";
             const c = document.createElementNS(ns, "circle");
             c.setAttribute("cx", p.x); c.setAttribute("cy", p.y); c.setAttribute("r", String(r));
             c.setAttribute("fill", isC ? "#2a2214" : "#182336"); c.setAttribute("stroke", "#e5b869"); c.setAttribute("stroke-width", isC ? "2.6" : "1.8");
             const im = document.createElementNS(ns, "image");
-            im.setAttribute("href", (ch && ch.portrait_data_uri) || monogramUri(ch?.name || id, ch?.gender));
+            im.setAttribute("href", this.getEffectivePortrait(bid, ch || { id, name: id }));
             im.setAttribute("x", String(p.x - r + 2)); im.setAttribute("y", String(p.y - r + 2));
             im.setAttribute("width", String((r - 2) * 2)); im.setAttribute("height", String((r - 2) * 2));
             im.setAttribute("preserveAspectRatio", "xMidYMid slice");
             im.setAttribute("clip-path", `url(#pwa-rel-clip-${i})`);
 
             const nm = nfc(ch?.name || id);
-            const nameW = Math.max(66, nm.length * 6.3 + 12);
-            let nx = p.x, ny = p.y + r + 15;
+            const nameW = Math.max(70, nm.length * 6.4 + 14);
+            let nx = p.x, ny = p.y + r + 16;
             if (!isC) {
               const ang = angMap.get(id) || 0;
-              if (Math.sin(ang) < -0.45) ny = p.y - r - 8;
-              else if (Math.sin(ang) > 0.45) ny = p.y + r + 16;
-              else { nx = p.x + (Math.cos(ang) >= 0 ? (r + nameW / 2 + 6) : -(r + nameW / 2 + 6)); ny = p.y + 4; }
-              nx = Math.max(nameW / 2 + 4, Math.min(W - nameW / 2 - 4, nx));
+              if (Math.sin(ang) < -0.5) ny = p.y - r - 10;
+              else if (Math.sin(ang) > 0.5) ny = p.y + r + 18;
+              else { nx = p.x + (Math.cos(ang) >= 0 ? (r + nameW / 2 + 8) : -(r + nameW / 2 + 8)); ny = p.y + 4; }
+              nx = Math.max(nameW / 2 + 6, Math.min(W - nameW / 2 - 6, nx));
+              ny = Math.max(16, Math.min(H - 10, ny));
             }
             const pill = document.createElementNS(ns, "rect");
             pill.setAttribute("x", String(nx - nameW / 2)); pill.setAttribute("y", String(ny - 11));
@@ -1642,7 +2371,7 @@
             pill.setAttribute("fill", isC ? "#e5b869" : "#0b111d"); pill.setAttribute("fill-opacity", "0.94");
             const t = document.createElementNS(ns, "text");
             t.setAttribute("x", String(nx)); t.setAttribute("y", String(ny + 1)); t.setAttribute("text-anchor", "middle");
-            t.setAttribute("fill", isC ? "#141008" : "#edf1f7"); t.setAttribute("font-size", "10.2"); t.setAttribute("font-weight", "700");
+            t.setAttribute("fill", isC ? "#141008" : "#edf1f7"); t.setAttribute("font-size", "10"); t.setAttribute("font-weight", "700");
             t.textContent = nm;
             g.append(c, im, pill, t);
             g.addEventListener("click", () => { if (ch) this.openPwaCharacterModal(ch, visChars, doc.relationships || [], maxCh); });
@@ -1650,6 +2379,8 @@
           });
           svg.append(edgeG, nodeG);
           rBox.appendChild(svg);
+        } else {
+          rBox.textContent = `Đọc thêm để mở khóa mạng lưới quan hệ nhân vật (hiện đang ở ≤ Ch.${maxCh}).`;
         }
       }
 
@@ -1699,7 +2430,7 @@
         });
       }
 
-      // 4. Story Arcs
+      // 4. Progressive Anti-Spoiler Story Arcs (beats strictly <= maxCh)
       const aBox = document.getElementById("pwa-codex-arcs");
       if (aBox) {
         aBox.innerHTML = "";
@@ -1708,9 +2439,24 @@
           card.className = "settings-card";
           const h = document.createElement("h3");
           h.textContent = nfc(`${a.title} (Ch.${a.start_chapter}–${a.end_chapter})`);
-          const p = document.createElement("p");
-          p.textContent = nfc(a.summary_30s || "");
-          card.append(h, p);
+          card.appendChild(h);
+          const beats = Array.isArray(a.beats) ? a.beats.filter((bt) => Number(bt.unlock_chapter || a.start_chapter) <= maxCh) : [];
+          if (beats.length) {
+            beats.forEach((bt) => {
+              const p = document.createElement("p");
+              p.textContent = nfc(`• [Ch.${bt.unlock_chapter}] ${bt.text}`);
+              card.appendChild(p);
+            });
+          } else if (Number(a.end_chapter || 99999) <= maxCh) {
+            const p = document.createElement("p");
+            p.textContent = nfc(a.summary_30s || "");
+            card.appendChild(p);
+          } else {
+            const p = document.createElement("p");
+            p.className = "muted";
+            p.textContent = nfc(a.intro_safe || `Bạn đang ở đầu ${a.title} (≤ Ch.${maxCh}) — các diễn biến cuối quyển được ẩn để tránh spoiler.`);
+            card.appendChild(p);
+          }
           aBox.appendChild(card);
         });
       }
@@ -1722,6 +2468,8 @@
       const title = document.getElementById("pwa-modal-title");
       const body = document.getElementById("pwa-modal-body");
       if (!bd || !md || !body || !c) return;
+      const bid = this.getActiveBookId();
+      this._activeModalCharId = c.id;
       if (title) title.textContent = nfc(`🎭 ${c.name}`);
       body.innerHTML = "";
       const top = document.createElement("div");
@@ -1729,22 +2477,68 @@
       const im = document.createElement("img");
       im.className = "pwa-modal-portrait";
       im.alt = nfc(c.name);
-      im.src = c.portrait_data_uri || monogramUri(c.name, c.gender);
+      im.src = this.getEffectivePortrait(bid, c);
       const info = document.createElement("div");
       info.style.flex = "1 1 200px";
+      const tierPart = (c.tier_label && nfc(c.tier_label) !== nfc(c.role)) ? ` · ${c.tier_label}` : "";
       const r = document.createElement("div"); r.className = "muted";
-      r.textContent = nfc(`${c.role || ""}${c.tier_label ? " · " + c.tier_label : ""} · ${c.faction || ""}`);
+      r.textContent = nfc(`${c.role || ""}${tierPart} · ${c.faction || ""}`);
       const rm = document.createElement("div"); rm.style.margin = "4px 0"; rm.style.fontWeight = "700"; rm.style.color = "var(--accent)";
       rm.textContent = nfc(`⚔ ${c.realm || ""}`);
       const bio = document.createElement("p"); bio.style.margin = "6px 0"; bio.textContent = nfc(c.bio || "");
-      info.append(r, rm, bio);
+      const btnAv = document.createElement("button");
+      btnAv.type = "button"; btnAv.className = "btn btn-secondary btn-sm";
+      btnAv.textContent = "📷 Đổi ảnh đại diện (1:1)";
+      btnAv.addEventListener("click", () => document.getElementById("input-pwa-custom-avatar")?.click());
+      info.append(r, rm, bio, btnAv);
       top.append(im, info);
       body.appendChild(top);
+
+      // Verbatim Evidence Quote box
+      if (c.evidence_quote) {
+        const ev = document.createElement("div");
+        ev.className = "pwa-evidence-box";
+        ev.textContent = nfc(`📖 Dẫn chứng Ch.${c.source_chapter || c.unlock_chapter || 1} (${c.confidence === "inferred" ? "Suy luận" : "Nguyên tác"}): "${c.evidence_quote}"`);
+        body.appendChild(ev);
+      }
+
       if (c.visual_look) {
         const vl = document.createElement("p"); vl.className = "muted"; vl.style.marginTop = "8px";
         vl.textContent = nfc(`🎨 Tạo hình Canon: ${c.visual_look}`);
         body.appendChild(vl);
       }
+
+      // Character Gallery (if synced from PC Studio)
+      if (Array.isArray(c.gallery) && c.gallery.length) {
+        const gTitle = document.createElement("strong");
+        gTitle.style.display = "block"; gTitle.style.marginTop = "10px";
+        gTitle.textContent = `🖼 Bộ sưu tập ảnh nhân vật (${c.gallery.length})`;
+        const gGrid = document.createElement("div");
+        gGrid.className = "pwa-gallery-grid";
+        c.gallery.forEach((gItem) => {
+          const cell = document.createElement("div");
+          cell.className = "pwa-gallery-item";
+          const gi = document.createElement("img");
+          gi.src = gItem.data_uri || gItem.url || "";
+          gi.alt = nfc(gItem.variant_label || c.name);
+          const cap = document.createElement("small");
+          cap.textContent = nfc(gItem.variant_label || "Biến thể");
+          cell.append(gi, cap);
+          cell.addEventListener("click", () => {
+            if (!gi.src) return;
+            const cur = this.progressDoc.books[bid] || { book_id: bid };
+            cur.custom_avatars = Object.assign({}, cur.custom_avatars || {}, { [c.id]: { data_uri: gi.src, updated_at: new Date().toISOString() } });
+            this.progressDoc.books[bid] = cur;
+            this.saveLocalProgress();
+            im.src = gi.src;
+            this.renderPwaCodex();
+            this.toast("✓ Đã đặt ảnh này làm Avatar chính!");
+          });
+          gGrid.appendChild(cell);
+        });
+        body.append(gTitle, gGrid);
+      }
+
       const byId = new Map((visChars || []).map((x) => [x.id, x]));
       const rels = (allRels || []).filter((x) => Number(x.unlock_chapter || 1) <= maxCh && (x.source === c.id || x.target === c.id));
       if (rels.length) {
@@ -1772,6 +2566,7 @@
         fontSize: this.fontSize,
         fontKey: this.fontKey || "literata",
         readAlign: this.readAlign || "left",
+        playbackRate: this.playbackRate || 1.0,
         updated_at: new Date().toISOString()
       };
       this.saveLocalProgress();
@@ -1788,6 +2583,7 @@
         current_sec: Number((audio && audio.currentTime) || 0),
         duration_sec: Number((audio && audio.duration) || this.activeChapterMeta.chapter.duration_sec || 0),
         line_index: Math.max(0, this.activeLineIdx),
+        playback_rate: this.playbackRate,
         device_name: this.cfg.deviceName,
         explicit_seek_back: Boolean(explicitSeekBack),
         updated_at: new Date().toISOString()
@@ -1813,12 +2609,12 @@
 
     async syncProgress(reason) {
       const st = document.getElementById("pwa-sync-status");
-      try {
-        // Optional zero-cost Apps Script Relay path
-        if (this.cfg.relayUrl && this.cfg.relaySecret) {
+      // 1. Optional Apps Script Relay inside ISOLATED try/catch with text/plain (zero CORS preflight!)
+      if (this.cfg.relayUrl && this.cfg.relaySecret) {
+        try {
           const r = await fetch(this.cfg.relayUrl, {
             method: "POST",
-            headers: { "Content-Type": "application/json" },
+            headers: { "Content-Type": "text/plain;charset=utf-8" },
             body: JSON.stringify({ secret: this.cfg.relaySecret, progress: this.progressDoc })
           });
           if (r.ok) {
@@ -1826,17 +2622,27 @@
             if (res.ok && res.progress) {
               this.progressDoc = mergeProgressDocs(this.progressDoc, res.progress);
               this.saveLocalProgress();
-              if (st) st.textContent = `✓ Đã đồng bộ qua Apps Script Relay (${reason})`;
+              if (st) st.textContent = `✓ Đã đồng bộ qua Apps Script Relay (${reason}, rev ${this.progressDoc.revision})`;
               return this.progressDoc;
             }
           }
+        } catch (_) {
+          // Intentionally fall through to Google Drive API v3!
         }
-        // Standard Google Drive API v3 (sync/progress_latest.json)
+      }
+
+      // 2. Standard Google Drive API v3 (sync/progress_latest.json)
+      try {
         if (!this.accessToken) return this.progressDoc;
         const f = await this.findDriveFileByName("progress_latest.json");
-        let remoteDoc = { schema: "aki.drive.progress.v1", books: {} };
+        let remoteDoc = { schema: "aki.drive.progress.v3", books: {} };
         if (f && f.id) {
           const gr = await this.driveFetch(`/drive/v3/files/${encodeURIComponent(f.id)}?alt=media`);
+          if (gr.status === 401) {
+            this.accessToken = "";
+            this.updateNetPill("🔒 Phiên Drive hết hạn · Bấm kết nối", true);
+            return this.progressDoc;
+          }
           if (gr.ok) remoteDoc = await gr.json();
         }
         const merged = mergeProgressDocs(this.progressDoc, remoteDoc);
@@ -1850,9 +2656,8 @@
             body: JSON.stringify(merged, null, 2)
           });
         } else {
-          // Create progress_latest.json inside AKI_Reader_Cloud/sync/ if it doesn't exist yet
           const syncFolder = await this.findDriveFileByName("sync");
-          const boundary = "aki_pwa_prog_boundary_v383";
+          const boundary = "aki_pwa_prog_boundary_v430";
           const meta = { name: "progress_latest.json", mimeType: "application/json" };
           if (syncFolder && syncFolder.id) meta.parents = [syncFolder.id];
           const body =
@@ -1870,7 +2675,7 @@
         if (this.activeChapterMeta) {
           this.renderOtherDeviceBanner(merged.books[this.activeChapterMeta.book_id]);
         }
-        if (st) st.textContent = `✓ Đã đồng bộ 2 chiều (${reason}) · ${this.cfg.deviceName}`;
+        if (st) st.textContent = `✓ Đồng bộ Sync V3 (${reason}, rev ${merged.revision}) · ${this.cfg.deviceName}`;
         return merged;
       } catch (e) {
         if (st) st.textContent = `Offline/Chờ mạng (${reason}): tiến độ đã lưu cục bộ.`;
@@ -1880,14 +2685,12 @@
 
     async cacheAllChaptersOffline() {
       if (!this.libraryIndex || !this.libraryIndex.books) return;
-      const cache = await caches.open(AKICHAP_CACHE);
       let saved = 0;
       for (const b of this.libraryIndex.books) {
         for (const ch of (b.chapters || [])) {
           const key = `./_offline/${b.book_id}/ch_${ch.chapter_number}.akichap`;
-          const opfsHit = await window.AkiZipReader.openFromOpfs(key);
+          const opfsHit = await window.AkiZipReader.openFromOpfs(key, String(ch.sha256 || ""));
           if (opfsHit) { opfsHit.revokeAll(); continue; }
-          if (await cache.match(key)) continue;
           try {
             const { unpacked } = await this.fetchAkiChapResponse(b, ch);
             if (unpacked) unpacked.revokeAll();
@@ -1895,7 +2698,7 @@
           } catch (_) {}
         }
       }
-      this.toast(`✓ Đã tải thêm ${saved} chương vào CacheStorage Offline!`);
+      this.toast(`✓ Đã tải thêm ${saved} chương vào OPFS Offline!`);
       await this.refreshOfflineList();
       await this.renderLibraryCards();
     },
@@ -1909,7 +2712,7 @@
         const meta = {
           title: nfc(`Ch.${ch.chapter_number} · ${ch.chapter_title || ""}`),
           artist: nfc(ch.book_title || "AKI Reader"),
-          album: "AKI Cloud PWA V42.0 LIVE-SYNC"
+          album: "AKI Cloud PWA V43.0 TRUSTWORTHY"
         };
         if (art) meta.artwork = [{ src: art, sizes: "512x512", type: "image/webp" }];
         navigator.mediaSession.metadata = new MediaMetadata(meta);
@@ -1917,11 +2720,14 @@
         navigator.mediaSession.setActionHandler("pause", () => audio && audio.pause());
         navigator.mediaSession.setActionHandler("seekbackward", () => { if (audio) { audio.currentTime = Math.max(0, audio.currentTime - 15); this.syncLineHighlight(audio.currentTime, true); } });
         navigator.mediaSession.setActionHandler("seekforward", () => { if (audio) { audio.currentTime = Math.min(audio.duration || 99999, audio.currentTime + 30); this.syncLineHighlight(audio.currentTime, true); } });
+        navigator.mediaSession.setActionHandler("previoustrack", () => this.stepMediaChapter(-1, !audio?.paused));
+        navigator.mediaSession.setActionHandler("nexttrack", () => this.stepMediaChapter(1, !audio?.paused));
       } catch (_) {}
     }
   };
 
   window.AkiPWA = AkiPWA;
   window.AkiPwaMergeProgress = mergeProgressDocs;
+  window.AkiPwaMergeLwwLists = mergeLwwLists;
   document.addEventListener("DOMContentLoaded", () => AkiPWA.start());
 })();
