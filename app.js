@@ -656,6 +656,35 @@
         const on = document.body.classList.toggle("pwa-zen");
         ev.currentTarget.classList.toggle("is-active", on);
       });
+      // V44.0 Hands-Free Auto-Scroll in PWA Read Mode
+      const btnAutoScroll = document.getElementById("btn-pwa-autoscroll");
+      btnAutoScroll?.addEventListener("click", () => {
+        this._autoScrollOn = !this._autoScrollOn;
+        btnAutoScroll.classList.toggle("is-active", this._autoScrollOn);
+        btnAutoScroll.textContent = this._autoScrollOn ? "⏸ Dừng cuộn" : "📜 Tự cuộn";
+        if (this._autoScrollOn) {
+          const tick = () => {
+            if (!this._autoScrollOn) return;
+            window.scrollBy(0, 1.0);
+            this._autoScrollRaf = window.requestAnimationFrame(tick);
+          };
+          this._autoScrollRaf = window.requestAnimationFrame(tick);
+        } else {
+          window.cancelAnimationFrame(this._autoScrollRaf);
+        }
+      });
+      // V44.0 Codex Timeline Slider
+      const pChInp = document.getElementById("pwa-codex-ch-input");
+      const pChRng = document.getElementById("pwa-codex-ch-range");
+      const applyPwaCodexSlider = (v) => {
+        this._codexCustomMaxCh = Math.max(1, Number(v) || 1);
+        if (pChInp) pChInp.value = String(this._codexCustomMaxCh);
+        if (pChRng) pChRng.value = String(Math.min(Number(pChRng.max || this._codexCustomMaxCh), this._codexCustomMaxCh));
+        this.renderPwaCodex();
+      };
+      pChRng?.addEventListener("input", () => { if (pChInp) pChInp.value = pChRng.value; });
+      pChRng?.addEventListener("change", () => applyPwaCodexSlider(pChRng.value));
+      pChInp?.addEventListener("change", () => applyPwaCodexSlider(pChInp.value));
       document.getElementById("btn-pwa-bookmark")?.addEventListener("click", async () => {
         const bid = this.getActiveBookId();
         const chNum = Number(this.activeReadChapterNum || (this.activeChapterMeta && this.activeChapterMeta.chapter.chapter_number) || 0);
@@ -1257,7 +1286,8 @@
     },
 
     async downloadFullBookText() {
-      const book = (this.libraryIndex && this.libraryIndex.books && this.libraryIndex.books[0]) || null;
+      const books = (this.libraryIndex && this.libraryIndex.books) || [];
+      const book = books.find((b) => b.book_id === this.activeBookId) || books[0] || null;
       const bid = (book && book.book_id) || this.getActiveBookId();
       this.toast("📚 Đang tải gói chữ toàn bộ sách (full_text_pack.akibook)…");
       try {
@@ -1459,7 +1489,7 @@
 
     async findDriveFileByName(name) {
       const q = encodeURIComponent(`name='${name}' and trashed=false`);
-      const r = await this.driveFetch(`/drive/v3/files?q=${q}&fields=files(id,name,appProperties)`);
+      const r = await this.driveFetch(`/drive/v3/files?q=${q}&fields=files(id,name,appProperties,headRevisionId)`);
       if (!r.ok) throw new Error("Drive list HTTP " + r.status);
       const data = await r.json();
       return (data.files && data.files[0]) || null;
@@ -1535,20 +1565,13 @@
 
       if (idx) {
         this.libraryIndex = idx;
-        if (idx.books && idx.books[0]) {
-          this.activeBookId = idx.books[0].book_id;
-          this.activeBookTitle = idx.books[0].title || "Xích Tâm Tuần Thiên";
-          const toc = await window.AkiZipReader.loadAkiBookToc(this.activeBookId);
-          if (toc) {
-            this.activeFullBookToc = toc;
-            const btn = document.getElementById("btn-download-fullbook");
-            if (btn) btn.textContent = `✓ Toàn bộ sách chữ (${toc.total_chapters || toc.chapters.length} chương · OPFS)`;
-          }
+        const books = idx.books || [];
+        if (books.length > 0) {
+          const picked = books.find((b) => b.book_id === this.activeBookId) || books.find((b) => b.book_id === this.progressDoc.last_book_id) || books[0];
+          await this.selectPwaBook(picked.book_id, true);
+        } else {
+          await this.renderLibraryCards();
         }
-        await this.renderLibraryCards();
-        const savedBook = idx.books && idx.books[0] && this.progressDoc.books && this.progressDoc.books[idx.books[0].book_id];
-        if (savedBook) this.renderOtherDeviceBanner(savedBook);
-        this.loadPwaCodex(true).catch(() => {});
       } else {
         const grid = document.getElementById("pwa-chapter-grid");
         if (grid) {
@@ -1561,45 +1584,179 @@
       }
     },
 
+    async selectPwaBook(bookId, silent) {
+      const books = (this.libraryIndex && this.libraryIndex.books) || [];
+      const book = books.find((b) => b.book_id === bookId) || books[0];
+      if (!book) return;
+      this.activeBookId = book.book_id;
+      this.activeBookTitle = nfc(book.title || "Sách");
+      this._codexCustomMaxCh = 0;
+      this._codexBundle = null;
+      this.activeFullBookToc = await window.AkiZipReader.loadAkiBookToc(this.activeBookId);
+      const btnFull = document.getElementById("btn-download-fullbook");
+      if (btnFull) {
+        if (this.activeFullBookToc) {
+          btnFull.textContent = `✓ Toàn bộ sách chữ (${this.activeFullBookToc.total_chapters || this.activeFullBookToc.chapters.length} chương · OPFS)`;
+        } else if (book.full_text_pack) {
+          const mb = ((book.full_text_pack.bytes || 0) / (1024 * 1024)).toFixed(1);
+          btnFull.textContent = `📚 Tải toàn bộ sách chữ (${mb} MB)`;
+        } else {
+          btnFull.textContent = "📚 Tải toàn bộ sách chữ";
+        }
+      }
+      const savedBook = this.progressDoc.books && this.progressDoc.books[book.book_id];
+      this.renderDualProgressBanner(savedBook);
+      this.renderOtherDeviceBanner(savedBook);
+      await this.renderLibraryCards();
+      this.loadPwaCodex(true).catch(() => {});
+      if (!silent) this.toast(`📚 Đã chuyển sang "${this.activeBookTitle}"!`);
+    },
+
+    renderDualProgressBanner(entry) {
+      const ban = document.getElementById("pwa-dual-progress-banner");
+      const txt = document.getElementById("pwa-dual-progress-text");
+      if (!ban || !txt) return;
+      const parts = [];
+      if (entry && Number(entry.read_chapter) > 0) {
+        parts.push(`📖 Đang đọc: Ch.${entry.read_chapter}${entry.read_scroll_pct ? ` (${Math.round(entry.read_scroll_pct)}%)` : ""}`);
+      }
+      if (entry && Number(entry.chapter_number) > 0 && Number(entry.current_sec || 0) > 0) {
+        parts.push(`🎧 Đang nghe: Ch.${entry.chapter_number} · ${fmtTime(entry.current_sec)}`);
+      }
+      if (parts.length) {
+        txt.textContent = parts.join("   |   ");
+        ban.hidden = false;
+      } else {
+        ban.hidden = true;
+      }
+    },
+
     async renderLibraryCards() {
       const grid = document.getElementById("pwa-chapter-grid");
+      const shelfWrap = document.getElementById("pwa-books-shelf-wrap");
+      const shelf = document.getElementById("pwa-books-shelf");
       if (!grid || !this.libraryIndex) return;
       const q = (document.getElementById("pwa-ch-search")?.value || "").trim().toLowerCase();
       const cache = await caches.open(AKICHAP_CACHE);
-      grid.innerHTML = "";
       const books = this.libraryIndex.books || [];
-      if (books.length > 0) {
-        document.getElementById("pwa-hero-title").textContent = nfc(books[0].title || "Thư viện AKI Cloud");
+
+      // V44.0 Real Multi-Book Shelf!
+      if (shelfWrap && shelf && books.length > 0) {
+        shelfWrap.hidden = false;
+        shelf.innerHTML = "";
+        books.forEach((bk) => {
+          const btn = document.createElement("button");
+          btn.type = "button";
+          btn.className = "pwa-book-card" + (bk.book_id === this.activeBookId ? " is-active" : "");
+          btn.dataset.bookId = bk.book_id;
+          const t = document.createElement("div");
+          t.className = "pwa-book-card-title";
+          t.textContent = nfc(bk.title || bk.book_id);
+          const m = document.createElement("div");
+          m.className = "pwa-book-card-meta";
+          const mediaN = (bk.chapters || []).length;
+          const textN = bk.total_text_chapters || (bk.full_text_pack && bk.full_text_pack.chapters_count) || 0;
+          const badges = [];
+          if (textN > 0) badges.push(`📖 ${textN} chương chữ`);
+          if (mediaN > 0) badges.push(`🎬🎧 ${mediaN} chương Media`);
+          if (bk.codex_file_id) badges.push("🧭 Bách khoa");
+          m.textContent = badges.join(" · ") || "Sách đồng bộ";
+          btn.append(t, m);
+          btn.addEventListener("click", () => this.selectPwaBook(bk.book_id, false));
+          shelf.appendChild(btn);
+        });
       }
-      const opfsKeys = new Set((await window.AkiZipReader.listOpfsChapters()).map((x) => x.key));
-      for (const b of books) {
-        for (const ch of (b.chapters || [])) {
-          const hay = `${b.title} ch.${ch.chapter_number} ${ch.chapter_title || ""}`.toLowerCase();
-          if (q && !hay.includes(q)) continue;
-          const cacheKey = `./_offline/${b.book_id}/ch_${ch.chapter_number}.akichap`;
-          const isCached = opfsKeys.has(window.AkiZipReader.sanitizeKey(cacheKey)) || Boolean(await cache.match(cacheKey));
+
+      const activeBook = books.find((b) => b.book_id === this.activeBookId) || books[0];
+      if (activeBook) {
+        document.getElementById("pwa-hero-title").textContent = nfc(activeBook.title || "Thư viện AKI Cloud");
+      }
+
+      grid.innerHTML = "";
+      const opfsList = await window.AkiZipReader.listOpfsChapters();
+      const opfsByKey = new Map(opfsList.map((x) => [x.key, x]));
+
+      if (activeBook) {
+        const chs = activeBook.chapters || [];
+        // Text-only / Qwen4-analyzed books with 0 media chapters still open cleanly in Đọc + Bách khoa!
+        if (!chs.length) {
           const card = document.createElement("div");
           card.className = "ch-card";
           const title = document.createElement("div");
           title.className = "ch-card-title";
-          title.textContent = nfc(`${b.title} · Ch.${ch.chapter_number}`);
+          title.textContent = nfc(`📖 ${activeBook.title} (Bản Sách Chữ & Bách Khoa)`);
+          const meta = document.createElement("div");
+          meta.className = "ch-card-meta";
+          const tn = activeBook.total_text_chapters || (activeBook.full_text_pack && activeBook.full_text_pack.chapters_count) || 0;
+          meta.textContent = tn > 0
+            ? `Gói chữ đầy đủ ${tn} chương · Không cần tranh/audio vẫn đọc mượt & xem Bách khoa 0% spoiler.`
+            : "Bấm Tải toàn bộ sách chữ để đọc offline trên thiết bị này.";
+          const acts = document.createElement("div");
+          acts.className = "ch-card-actions";
+          const bRead = document.createElement("button");
+          bRead.type = "button"; bRead.className = "btn btn-primary btn-sm"; bRead.textContent = "📖 Đọc từ Ch.1";
+          bRead.addEventListener("click", async () => {
+            if (!this.activeFullBookToc) await this.downloadFullBookText();
+            await this.openReadChapter(activeBook.book_id, 1);
+          });
+          const bCodex = document.createElement("button");
+          bCodex.type = "button"; bCodex.className = "btn btn-secondary btn-sm"; bCodex.textContent = "🧭 Mở Bách khoa";
+          bCodex.addEventListener("click", () => this.switchTab("codex"));
+          acts.append(bRead, bCodex);
+          card.append(title, meta, acts);
+          grid.appendChild(card);
+          return;
+        }
+
+        for (const ch of chs) {
+          const hay = `${activeBook.title} ch.${ch.chapter_number} ${ch.chapter_title || ""}`.toLowerCase();
+          if (q && !hay.includes(q)) continue;
+          const cacheKey = `./_offline/${activeBook.book_id}/ch_${ch.chapter_number}.akichap`;
+          const sKey = window.AkiZipReader.sanitizeKey(cacheKey);
+          const opfsEntry = opfsByKey.get(sKey) || null;
+          const isCached = Boolean(opfsEntry) || Boolean(await cache.match(cacheKey));
+          const hasLighterUpdate = Boolean(opfsEntry && ch.sha256 && opfsEntry.pack_sha256 !== String(ch.sha256));
+
+          const card = document.createElement("div");
+          card.className = "ch-card";
+          const title = document.createElement("div");
+          title.className = "ch-card-title";
+          title.textContent = nfc(`${activeBook.title} · Ch.${ch.chapter_number}`);
           const meta = document.createElement("div");
           meta.className = "ch-card-meta";
           const mb = ((ch.bytes || 0) / (1024 * 1024)).toFixed(1);
-          meta.textContent = nfc(`${ch.chapter_title || ""} · ${ch.panels_count || 0} tranh · ${fmtTime(ch.duration_sec)} · ${mb} MB ${isCached ? "· ✓ Offline" : ""}`);
+          const opfsMb = opfsEntry ? (opfsEntry.bytes / (1024 * 1024)).toFixed(1) : "";
+          meta.textContent = nfc(
+            `${ch.chapter_title || ""} · ${ch.panels_count || 0} tranh · ${fmtTime(ch.duration_sec)} · ${mb} MB` +
+            (hasLighterUpdate ? ` · ⚠ Bản máy cũ ${opfsMb} MB` : (isCached ? " · ✓ Offline" : ""))
+          );
           const actions = document.createElement("div");
           actions.className = "ch-card-actions";
           const btnOpen = document.createElement("button");
           btnOpen.type = "button";
           btnOpen.className = "btn btn-primary btn-sm";
           btnOpen.textContent = isCached ? "▶ Mở (Offline)" : "☁ Tải & Mở";
-          btnOpen.addEventListener("click", () => this.openAkiChap(b, ch, "listen"));
+          btnOpen.addEventListener("click", () => this.openAkiChap(activeBook, ch, "listen"));
           const btnCinema = document.createElement("button");
           btnCinema.type = "button";
           btnCinema.className = "btn btn-secondary btn-sm";
           btnCinema.textContent = "🎬 Cinema";
-          btnCinema.addEventListener("click", () => this.openAkiChap(b, ch, "cinema"));
+          btnCinema.addEventListener("click", () => this.openAkiChap(activeBook, ch, "cinema"));
           actions.append(btnOpen, btnCinema);
+
+          if (hasLighterUpdate) {
+            const btnUpd = document.createElement("button");
+            btnUpd.type = "button";
+            btnUpd.className = "btn btn-accent btn-sm pwa-btn-lighter-update";
+            btnUpd.textContent = `🔄 Cập nhật gói nhẹ hơn (${opfsMb} → ${mb} MB)`;
+            btnUpd.addEventListener("click", async () => {
+              await window.AkiZipReader.deleteOpfsChapter(cacheKey);
+              await this.openAkiChap(activeBook, ch, "listen");
+              await this.renderLibraryCards();
+            });
+            actions.appendChild(btnUpd);
+          }
+
           card.append(title, meta, actions);
           grid.appendChild(card);
         }
@@ -2121,16 +2278,19 @@
     },
 
     getCodexMaxChapter(bid) {
-      if (this._codexSpoilerOptIn) return 999999;
       const saved = this.progressDoc.books && this.progressDoc.books[bid];
-      const candidates = [
-        Number(this.activeReadChapterNum || 0),
-        Number(this.activeChapterMeta && this.activeChapterMeta.chapter && this.activeChapterMeta.chapter.chapter_number || 0),
-        Number(saved && saved.read_chapter || 0),
-        Number(saved && saved.chapter_number || 0)
-      ].filter((n) => n > 0);
-      // V43.0 Anti-Spoiler Guarantee: default is Ch.1 when user has NO progress yet (NEVER 2495!)
-      return candidates.length ? Math.max(...candidates) : 1;
+      // V44.0: Separate active_read_chapter from furthest_chapter!
+      const activeLimit = Number(this.activeReadChapterNum || 0) ||
+        Number(saved && saved.read_chapter || 0) ||
+        Number(this.activeChapterMeta && this.activeChapterMeta.chapter && this.activeChapterMeta.chapter.chapter_number || 0) ||
+        1;
+      if (this._codexSpoilerOptIn) {
+        return this._codexCustomMaxCh > 0 ? this._codexCustomMaxCh : 999999;
+      }
+      if (this._codexCustomMaxCh > 0) {
+        return Math.min(this._codexCustomMaxCh, activeLimit);
+      }
+      return activeLimit;
     },
 
     getEffectivePortrait(bid, c) {
@@ -2141,8 +2301,9 @@
 
     async loadPwaCodex(silent) {
       const pill = document.getElementById("pwa-codex-pill");
-      const book = (this.libraryIndex && this.libraryIndex.books && this.libraryIndex.books[0]) || null;
+      const books = (this.libraryIndex && this.libraryIndex.books) || [];
       const bid = this.getActiveBookId();
+      const book = books.find((b) => b.book_id === bid) || books[0] || null;
       const cacheKey = `./_offline/${bid}/codex_bundle.json`;
 
       let doc = this._codexBundle && this._codexBundle.book_id === bid ? this._codexBundle : null;
@@ -2196,6 +2357,17 @@
       if (!doc) return;
       const bid = doc.book_id || this.getActiveBookId();
       const maxCh = this.getCodexMaxChapter(bid);
+      const totalCh = Math.max(Number(doc.total_chapters_known || 1), maxCh);
+      const savedP = this.progressDoc.books && this.progressDoc.books[bid];
+      const activeLimit = Number(this.activeReadChapterNum || 0) || Number(savedP && savedP.read_chapter || 0) || 1;
+      const capMax = this._codexSpoilerOptIn ? totalCh : Math.max(1, activeLimit);
+      const pInp = document.getElementById("pwa-codex-ch-input");
+      const pRng = document.getElementById("pwa-codex-ch-range");
+      const pTot = document.getElementById("pwa-codex-ch-total");
+      if (pTot) pTot.textContent = String(totalCh);
+      if (pInp) { pInp.max = String(capMax); pInp.value = String(Math.min(totalCh, maxCh)); }
+      if (pRng) { pRng.max = String(capMax); pRng.value = String(Math.min(capMax, maxCh)); }
+
       const q = (document.getElementById("pwa-codex-search")?.value || "").trim().toLowerCase();
 
       const visChars = (doc.characters || [])
@@ -2227,8 +2399,10 @@
           nm.textContent = nfc(c.name);
           const sub = document.createElement("div");
           sub.className = "muted";
-          // Fix duplicate "Nhân vật chính · Nhân vật chính"
-          const tierPart = (c.tier_label && nfc(c.tier_label) !== nfc(c.role)) ? ` · ${c.tier_label}` : "";
+          // V44.0 Strict Role/Tier Deduplication: NEVER repeat "Nhân vật chính" twice!
+          const rLow = nfc(c.role || "").toLowerCase();
+          const tLow = nfc(c.tier_label || "").toLowerCase();
+          const tierPart = (c.tier_label && tLow && !rLow.includes(tLow) && !tLow.includes(rLow)) ? ` · ${c.tier_label}` : "";
           sub.textContent = nfc(`${c.role || ""}${tierPart}${c.realm ? " · " + c.realm : ""}`);
           info.append(nm, sub);
           hd.append(im, info);
@@ -2657,10 +2831,26 @@
         this.saveLocalProgress();
 
         if (f && f.id) {
+          // V44.0 CAS headRevisionId conflict check before PATCH
+          const prevHeadRev = f.headRevisionId || "";
+          let writeDoc = merged;
+          if (prevHeadRev) {
+            try {
+              const chk = await this.findDriveFileByName("progress_latest.json");
+              if (chk && chk.headRevisionId && chk.headRevisionId !== prevHeadRev) {
+                const gr2 = await this.driveFetch(`/drive/v3/files/${encodeURIComponent(f.id)}?alt=media`);
+                if (gr2.ok) {
+                  writeDoc = mergeProgressDocs(writeDoc, await gr2.json());
+                  this.progressDoc = writeDoc;
+                  this.saveLocalProgress();
+                }
+              }
+            } catch (_) {}
+          }
           await this.driveFetch(`/upload/drive/v3/files/${encodeURIComponent(f.id)}?uploadType=media`, {
             method: "PATCH",
             headers: { "Content-Type": "application/json" },
-            body: JSON.stringify(merged, null, 2)
+            body: JSON.stringify(writeDoc, null, 2)
           });
         } else {
           const syncFolder = await this.findDriveFileByName("sync");

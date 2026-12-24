@@ -128,14 +128,18 @@
         if (handle.kind !== "directory") continue;
         let bytes = 0;
         let files = 0;
-        for await (const [, fh] of handle.entries()) {
+        let packSha256 = "";
+        for await (const [fname, fh] of handle.entries()) {
           if (fh.kind === "file") {
             const f = await fh.getFile();
             bytes += f.size;
             files++;
+            if (fname === "_v43_meta.json") {
+              try { packSha256 = String(JSON.parse(await f.text()).pack_sha256 || ""); } catch (_) {}
+            }
           }
         }
-        list.push({ key: name, bytes, files });
+        list.push({ key: name, bytes, files, pack_sha256: packSha256 });
       }
     } catch (_) {}
     return list;
