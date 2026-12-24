@@ -1,5 +1,5 @@
-/* AKI Reader V47.0 STORY GRAPH & AUDIO DRAMA Cloud PWA Service Worker — Temporal Graph + Semantic Arcs + Quick Triage */
-const SHELL_CACHE = "aki-pwa-shell-v470";
+/* AKI Reader V48.0 STABLE-RC Cloud PWA Service Worker — Production Hardened Release Candidate */
+const SHELL_CACHE = "aki-pwa-shell-v480";
 const SHELL_ASSETS = [
   "./",
   "./index.html",
