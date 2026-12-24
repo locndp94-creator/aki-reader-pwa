@@ -385,7 +385,7 @@
           if (elR) elR.value = this.cfg.relayUrl;
         }
         if (pub.app_name) {
-          document.title = `${pub.app_name} Cloud · V43.0 TRUSTWORTHY COMPLETE`;
+          document.title = `${pub.app_name} Cloud · V44.5 POLISHED`;
         }
         const sub = document.getElementById("pwa-hero-sub");
         if (sub && this.cfg.clientId) {
@@ -2910,7 +2910,7 @@
         const meta = {
           title: nfc(`Ch.${ch.chapter_number} · ${ch.chapter_title || ""}`),
           artist: nfc(ch.book_title || "AKI Reader"),
-          album: "AKI Cloud PWA V43.0 TRUSTWORTHY"
+          album: "AKI Cloud PWA V44.5 POLISHED"
         };
         if (art) meta.artwork = [{ src: art, sizes: "512x512", type: "image/webp" }];
         navigator.mediaSession.metadata = new MediaMetadata(meta);
