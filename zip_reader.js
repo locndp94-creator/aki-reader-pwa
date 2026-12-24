@@ -361,7 +361,8 @@
       try { bDir = await booksRoot.getDirectoryHandle(safeBook, { create: true }); } catch (_) { bDir = null; }
     }
     const memMap = new Map();
-    const writePromises = [];
+    // Serialize OPFS writes (1 open handle at a time -> 100% safe on iOS WebKit & Chromium handle limits!)
+    let opfsChain = Promise.resolve();
     const uz = new window.fflate.Unzip();
     uz.register(window.fflate.UnzipPassThrough);
     if (window.fflate.UnzipInflate) uz.register(window.fflate.UnzipInflate);
@@ -370,30 +371,30 @@
       const entryName = file.name;
       if (!entryName || entryName.endsWith("/")) return;
       const flatName = entryName.replace(/\//g, "__");
-      if (bDir) {
-        let done;
-        writePromises.push(new Promise((r) => { done = r; }));
-        let wRef = null;
-        let q = bDir.getFileHandle(flatName, { create: true }).then((h) => h.createWritable()).then((w) => { wRef = w; }).catch(() => { wRef = null; });
-        file.ondata = (err, chunk, final) => {
-          if (err) { q = q.then(() => wRef && wRef.close().catch(() => {})).finally(done); return; }
-          if (chunk && chunk.byteLength) {
-            const copy = new Uint8Array(chunk.byteLength);
-            copy.set(chunk);
-            q = q.then(() => wRef && wRef.write(copy));
+      const parts = [];
+      file.ondata = (err, chunk, final) => {
+        if (err) { parts.length = 0; return; }
+        if (chunk && chunk.byteLength) {
+          const copy = new Uint8Array(chunk.byteLength);
+          copy.set(chunk);
+          parts.push(copy);
+        }
+        if (final) {
+          const blob = new Blob(parts, { type: "application/json" });
+          parts.length = 0;
+          if (bDir) {
+            opfsChain = opfsChain.then(async () => {
+              const fh = await bDir.getFileHandle(flatName, { create: true });
+              const w = await fh.createWritable();
+              await w.write(blob);
+              await w.close();
+            });
+          } else {
+            memMap.set(entryName, blob);
           }
-          if (final) q = q.then(() => wRef && wRef.close()).catch(() => {}).finally(done);
-        };
-        file.start();
-      } else {
-        const parts = [];
-        file.ondata = (err, chunk, final) => {
-          if (err) return;
-          if (chunk && chunk.byteLength) { const c = new Uint8Array(chunk.byteLength); c.set(chunk); parts.push(c); }
-          if (final) { memMap.set(entryName, new Blob(parts, { type: "application/json" })); parts.length = 0; }
-        };
-        file.start();
-      }
+        }
+      };
+      file.start();
     };
 
     if (source instanceof Response && source.body && typeof source.body.getReader === "function") {
@@ -412,7 +413,7 @@
         uz.push(u8.subarray(off, end), end >= u8.byteLength);
       }
     }
-    await Promise.all(writePromises);
+    await opfsChain;
     if (bDir) {
       try {
         const mh = await bDir.getFileHandle("_v43_meta.json", { create: true });
