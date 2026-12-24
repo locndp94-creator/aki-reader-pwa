@@ -1,5 +1,5 @@
-/* AKI Reader V46.0 PERSONALIZED STUDIO Cloud PWA Service Worker — Quick Triage + Taste Sync + Undo Seek + OLED Warm Amber */
-const SHELL_CACHE = "aki-pwa-shell-v460";
+/* AKI Reader V47.0 STORY GRAPH & AUDIO DRAMA Cloud PWA Service Worker — Temporal Graph + Semantic Arcs + Quick Triage */
+const SHELL_CACHE = "aki-pwa-shell-v470";
 const SHELL_ASSETS = [
   "./",
   "./index.html",
@@ -17,6 +17,7 @@ const SHELL_ASSETS = [
   "./zip_reader.js",
   "./app.js",
   "./v46_pwa.js",
+  "./v47_pwa.js",
   "./dict_compact.json",
   "./ambient/rain.m4a",
   "./ambient/wind.m4a",
