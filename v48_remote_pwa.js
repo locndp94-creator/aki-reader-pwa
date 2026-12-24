@@ -262,7 +262,7 @@
         pin_sha256: pinHash,
         requested_by_device: (app.cfg && app.cfg.deviceName) || "Mobile-PWA",
         created_at: new Date().toISOString(),
-        status: "pending",
+        status: "queued",
         payload: payload || {},
       };
       queue.commands.push(cmd);
