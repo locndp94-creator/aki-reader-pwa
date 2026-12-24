@@ -181,6 +181,36 @@
             <div class="offline-row">
               <button type="button" class="btn btn-accent full" id="btn-save-offline">⬇ Lưu offline chương này (~20 MB)</button>
             </div>
+
+            <!-- V44.6 Live In-Player Voice Rating & Feedback (Sync V3 -> Drive 5TB <-> PC Kho Giọng) -->
+            <div class="pwa-vr-card" id="pwa-voice-rate-card" aria-label="Chấm điểm & đánh giá giọng đọc">
+              <div class="pwa-vr-head">
+                <strong>🎙 Đánh giá giọng đang nghe</strong>
+                <select id="pwa-vr-target" class="pwa-select pwa-vr-select" aria-label="Chọn giọng cần đánh giá">
+                  <option value="piper:luong-ngoc-ngan">Piper Ngọc Ngạn (Dẫn chuyện)</option>
+                </select>
+              </div>
+              <div class="pwa-vr-score-row">
+                <span class="pwa-vr-score-badge" id="pwa-vr-score-label">8.0 / 10</span>
+                <input type="range" id="pwa-vr-slider" min="1" max="10" step="0.5" value="8" aria-label="Chấm điểm giọng từ 1 đến 10">
+                <button type="button" class="btn btn-ghost btn-sm" id="btn-pwa-vr-top" title="Đánh dấu giọng tuyển chọn Top 30">☆ Top</button>
+                <button type="button" class="btn btn-ghost btn-sm" id="btn-pwa-vr-bad" title="Báo giọng lỗi / nên thay">🚫 Lỗi</button>
+              </div>
+              <div class="pwa-vr-tags" id="pwa-vr-tags">
+                <button type="button" class="pwa-vr-tag" data-vr-tag="natural">👍 Tự nhiên</button>
+                <button type="button" class="pwa-vr-tag" data-vr-tag="accurate_tones">🎯 Chuẩn dấu</button>
+                <button type="button" class="pwa-vr-tag" data-vr-tag="fits_character">🎭 Hợp khí chất</button>
+                <button type="button" class="pwa-vr-tag" data-vr-tag="wrong_tone">⚠ Sai dấu/ngọng</button>
+                <button type="button" class="pwa-vr-tag" data-vr-tag="robotic">🤖 Hơi cứng/rè</button>
+                <button type="button" class="pwa-vr-tag" data-vr-tag="pacing">⚡ Nhanh/chậm</button>
+              </div>
+              <div class="pwa-vr-note-row">
+                <input type="text" id="pwa-vr-note" class="pwa-input" placeholder="Ghi chú nhanh về giọng này (tùy chọn)…">
+                <button type="button" class="btn btn-primary btn-sm" id="btn-pwa-vr-save">✓ Lưu</button>
+              </div>
+              <div class="pwa-vr-history" id="pwa-vr-history"></div>
+            </div>
+
             <audio id="pwa-audio" preload="metadata" playsinline></audio>
           </div>
           <div class="karaoke-card">
@@ -219,6 +249,7 @@
                 <button type="button" class="btn btn-ghost btn-sm" data-pwa-fidelity="match">👍 Khớp</button>
                 <button type="button" class="btn btn-ghost btn-sm" data-pwa-fidelity="mismatch">⚠ Lệch</button>
                 <button type="button" class="btn btn-ghost btn-sm" data-pwa-fidelity="art_defect">🖼 Lỗi tranh</button>
+                <button type="button" class="btn btn-accent btn-sm" id="btn-pwa-cinema-rate-voice" title="Chấm điểm nhanh giọng đang phát">🎙 Chấm giọng</button>
               </div>
             </div>
             <p id="pwa-cinema-text">Mở một chương `.akichap` để xem tranh Cinema đồng bộ.</p>

@@ -357,8 +357,192 @@
       this.updateNetPill();
       await this.requestPersistentStorage();
       await this.refreshOfflineList();
+      this.renderVoiceRatingHistory();
       await this.loadLibraryIndex();
       await this.syncProgress("startup");
+      this.renderVoiceRatingHistory();
+    },
+
+    canonicalVoiceKeyFromLine(lt) {
+      const rawV = nfc((lt && (lt.voice_id || lt.voice_name)) || "").trim();
+      const spk = nfc((lt && lt.speaker) || "").trim();
+      const low = (rawV + " " + spk).toLowerCase();
+      if (!rawV && !spk) return { id: "piper:luong-ngoc-ngan", label: "Piper Ngọc Ngạn (Dẫn chuyện)" };
+      if (low.includes("ngọc ngạn") || low.includes("ngoc ngan") || low.includes("ngocngan") || low.includes("người dẫn chuyện") || low.includes("narrator")) {
+        return { id: "piper:luong-ngoc-ngan", label: "Piper Ngọc Ngạn (Dẫn chuyện)" };
+      }
+      const slug = (rawV || spk).toLowerCase().normalize("NFKD").replace(/[\u0300-\u036f]/g, "").replace(/đ/g, "d").replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
+      const id = rawV.includes(":") ? rawV : `voice:${slug || "unknown"}`;
+      const label = spk && rawV && spk.toLowerCase() !== rawV.toLowerCase() ? `${spk} · ${rawV}` : (rawV || spk);
+      return { id, label };
+    },
+
+    initLiveVoiceRatingUI() {
+      this._vrManualLockUntil = 0;
+      this._vrSelectedTags = new Set();
+      this._vrIsTop = false;
+      this._vrIsBad = false;
+      const sel = document.getElementById("pwa-vr-target");
+      const slider = document.getElementById("pwa-vr-slider");
+      const scoreLbl = document.getElementById("pwa-vr-score-label");
+      const btnTop = document.getElementById("btn-pwa-vr-top");
+      const btnBad = document.getElementById("btn-pwa-vr-bad");
+      const noteInp = document.getElementById("pwa-vr-note");
+
+      slider?.addEventListener("input", () => {
+        if (scoreLbl) scoreLbl.textContent = `${Number(slider.value).toFixed(1)} / 10`;
+      });
+      sel?.addEventListener("change", () => {
+        this._vrManualLockUntil = Date.now() + 20000;
+        this.loadVoiceRatingIntoForm(sel.value);
+      });
+      btnTop?.addEventListener("click", () => {
+        this._vrIsTop = !this._vrIsTop;
+        if (this._vrIsTop) this._vrIsBad = false;
+        this.refreshVoiceRateButtonStates();
+      });
+      btnBad?.addEventListener("click", () => {
+        this._vrIsBad = !this._vrIsBad;
+        if (this._vrIsBad) this._vrIsTop = false;
+        this.refreshVoiceRateButtonStates();
+      });
+      document.querySelectorAll("#pwa-vr-tags [data-vr-tag]").forEach((b) => {
+        b.addEventListener("click", () => {
+          const tg = b.getAttribute("data-vr-tag");
+          if (!tg) return;
+          if (this._vrSelectedTags.has(tg)) this._vrSelectedTags.delete(tg);
+          else this._vrSelectedTags.add(tg);
+          b.classList.toggle("is-active", this._vrSelectedTags.has(tg));
+        });
+      });
+      document.getElementById("btn-pwa-vr-save")?.addEventListener("click", async () => {
+        const vid = (sel && sel.value) || "piper:luong-ngoc-ngan";
+        const vLabel = (sel && sel.selectedOptions && sel.selectedOptions[0]?.textContent) || vid;
+        const score = Number(slider?.value || 8);
+        const note = nfc((noteInp?.value || "").trim());
+        const audio = document.getElementById("pwa-audio");
+        if (!this.progressDoc.voice_ratings || typeof this.progressDoc.voice_ratings !== "object") {
+          this.progressDoc.voice_ratings = {};
+        }
+        this.progressDoc.voice_ratings[vid] = {
+          voice_id: vid,
+          display_name: vLabel,
+          score,
+          is_top: Boolean(this._vrIsTop),
+          is_hidden: Boolean(this._vrIsBad),
+          tags: Array.from(this._vrSelectedTags),
+          note,
+          book_id: this.activeBookId || "",
+          chapter_number: Number(this.activeReadChapterNum || 0),
+          timestamp_sec: Math.round(Number(audio?.currentTime || 0)),
+          device_name: this.cfg.deviceName,
+          updated_at: new Date().toISOString()
+        };
+        this.saveLocalProgress();
+        this.renderVoiceRatingHistory();
+        await this.syncProgress("voice_rating");
+        this.toast(`✓ Đã lưu đánh giá giọng "${vLabel}": ${score.toFixed(1)}/10 · Sync V3!`);
+      });
+    },
+
+    refreshVoiceRateButtonStates() {
+      const btnTop = document.getElementById("btn-pwa-vr-top");
+      const btnBad = document.getElementById("btn-pwa-vr-bad");
+      if (btnTop) {
+        btnTop.textContent = this._vrIsTop ? "★ Top" : "☆ Top";
+        btnTop.classList.toggle("is-active", this._vrIsTop);
+      }
+      if (btnBad) {
+        btnBad.textContent = this._vrIsBad ? "🚫 Đã báo lỗi" : "🚫 Lỗi";
+        btnBad.classList.toggle("is-active", this._vrIsBad);
+      }
+    },
+
+    populateChapterVoiceRateChoices(ch) {
+      const sel = document.getElementById("pwa-vr-target");
+      if (!sel) return;
+      const seen = new Map();
+      seen.set("piper:luong-ngoc-ngan", "Piper Ngọc Ngạn (Dẫn chuyện)");
+      const lines = Array.isArray(ch && ch.line_timings) ? ch.line_timings : [];
+      lines.forEach((lt) => {
+        const info = this.canonicalVoiceKeyFromLine(lt);
+        if (!seen.has(info.id)) seen.set(info.id, info.label);
+      });
+      const prev = sel.value;
+      sel.innerHTML = "";
+      seen.forEach((lbl, id) => {
+        const opt = document.createElement("option");
+        opt.value = id;
+        opt.textContent = lbl;
+        sel.appendChild(opt);
+      });
+      if (prev && seen.has(prev)) sel.value = prev;
+      this.loadVoiceRatingIntoForm(sel.value);
+      this.renderVoiceRatingHistory();
+    },
+
+    syncActiveVoiceToRatingCard(lt) {
+      if (Date.now() < (this._vrManualLockUntil || 0)) return;
+      const sel = document.getElementById("pwa-vr-target");
+      if (!sel || !lt) return;
+      const info = this.canonicalVoiceKeyFromLine(lt);
+      if (!Array.from(sel.options).some((o) => o.value === info.id)) {
+        const opt = document.createElement("option");
+        opt.value = info.id; opt.textContent = info.label;
+        sel.appendChild(opt);
+      }
+      if (sel.value !== info.id) {
+        sel.value = info.id;
+        this.loadVoiceRatingIntoForm(info.id);
+      }
+    },
+
+    loadVoiceRatingIntoForm(vid) {
+      const saved = (this.progressDoc.voice_ratings && this.progressDoc.voice_ratings[vid]) || null;
+      const slider = document.getElementById("pwa-vr-slider");
+      const scoreLbl = document.getElementById("pwa-vr-score-label");
+      const noteInp = document.getElementById("pwa-vr-note");
+      const sc = saved && saved.score ? Number(saved.score) : 8.0;
+      if (slider) slider.value = String(sc);
+      if (scoreLbl) scoreLbl.textContent = `${sc.toFixed(1)} / 10`;
+      if (noteInp) noteInp.value = (saved && saved.note) || "";
+      this._vrIsTop = Boolean(saved && saved.is_top);
+      this._vrIsBad = Boolean(saved && saved.is_hidden);
+      this._vrSelectedTags = new Set(Array.isArray(saved && saved.tags) ? saved.tags : []);
+      document.querySelectorAll("#pwa-vr-tags [data-vr-tag]").forEach((b) => {
+        b.classList.toggle("is-active", this._vrSelectedTags.has(b.getAttribute("data-vr-tag")));
+      });
+      this.refreshVoiceRateButtonStates();
+    },
+
+    renderVoiceRatingHistory() {
+      const box = document.getElementById("pwa-vr-history");
+      if (!box) return;
+      const map = (this.progressDoc && this.progressDoc.voice_ratings) || {};
+      const entries = Object.values(map).filter((x) => x && x.voice_id).sort((a, b) => (Date.parse(b.updated_at || "") || 0) - (Date.parse(a.updated_at || "") || 0));
+      box.innerHTML = "";
+      if (!entries.length) return;
+      entries.slice(0, 8).forEach((vr) => {
+        const b = document.createElement("button");
+        b.type = "button";
+        b.className = "pwa-vr-chip" + (vr.is_top ? " is-top" : "") + (vr.is_hidden ? " is-bad" : "");
+        const mark = vr.is_top ? "★ " : (vr.is_hidden ? "🚫 " : "");
+        b.textContent = `${mark}${nfc(vr.display_name || vr.voice_id)} · ${Number(vr.score || 0).toFixed(1)}/10`;
+        b.addEventListener("click", () => {
+          const sel = document.getElementById("pwa-vr-target");
+          if (sel) {
+            if (!Array.from(sel.options).some((o) => o.value === vr.voice_id)) {
+              const opt = document.createElement("option");
+              opt.value = vr.voice_id; opt.textContent = nfc(vr.display_name || vr.voice_id);
+              sel.appendChild(opt);
+            }
+            sel.value = vr.voice_id;
+          }
+          this._vrManualLockUntil = Date.now() + 20000;
+          this.loadVoiceRatingIntoForm(vr.voice_id);
+        });
+        box.appendChild(b);
+      });
     },
 
     updateNetPill(overrideText, warn) {
@@ -614,6 +798,15 @@
           await this.syncProgress("fidelity");
           this.toast(`✓ Đã đánh giá Ch.${chNum} #${pIdx} (${verdict}) · Sync V3!`);
         });
+      });
+
+      // V44.6: Live In-Player Voice Rating & Feedback (Sync V3 -> Drive 5TB <-> PC Kho Giọng)
+      this.initLiveVoiceRatingUI();
+      document.getElementById("btn-pwa-cinema-rate-voice")?.addEventListener("click", () => {
+        this.switchTab("listen");
+        window.setTimeout(() => {
+          document.getElementById("pwa-voice-rate-card")?.scrollIntoView({ behavior: "smooth", block: "center" });
+        }, 120);
       });
 
       // Story Codex sub-tabs, search, spoiler opt-in, center selector
@@ -1921,6 +2114,7 @@
     renderUnpackedChapter(unpacked) {
       const ch = unpacked.chapter;
       this.activeReadChapterNum = Number(ch.chapter_number || 1);
+      this.populateChapterVoiceRateChoices(ch);
       document.getElementById("pwa-read-title").textContent = nfc(`Ch.${ch.chapter_number} · ${ch.book_title || ""}`);
       document.getElementById("pwa-read-heading").textContent = nfc(ch.chapter_title || `Chương ${ch.chapter_number}`);
       const body = document.getElementById("pwa-read-body");
@@ -2144,6 +2338,7 @@
       this.activeLineIdx = found;
       const lt = timings[found];
       document.getElementById("pwa-voice-chip").textContent = lt.speaker ? nfc(`🎭 ${lt.speaker}`) : nfc(`🎙 ${lt.voice_name || "Piper Ngọc Ngạn"}`);
+      this.syncActiveVoiceToRatingCard(lt);
       const useRaw = this._pwaWordTimings && this._pwaWordTimings.length > 0;
       const dispIdx = useRaw ? found : this.displayTimings.findIndex((d) => d.orig_indices.includes(found));
       this.activeDisplayLineIdx = dispIdx;
