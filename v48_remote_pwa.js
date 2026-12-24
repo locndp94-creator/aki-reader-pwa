@@ -1,0 +1,695 @@
+/* AKI Reader V48.0 REMOTE STUDIO — Cloud PWA Remote Control Bridge (Google Drive 5TB Command Mailbox · 0 Open Ports) */
+(() => {
+  "use strict";
+
+  const PIN_HASH_KEY = "aki_v48_remote_pin_sha256";
+  const CACHE_STATUS_KEY = "aki_v48_remote_status_cache";
+  const CACHE_CATALOG_KEY = "aki_v48_remote_catalog_cache";
+  const PAGE_SIZE = 30;
+  const ONLINE_WINDOW_SEC = 65;
+
+  const esc = (s) =>
+    String(s == null ? "" : s)
+      .replace(/&/g, "&amp;")
+      .replace(/</g, "&lt;")
+      .replace(/>/g, "&gt;")
+      .replace(/"/g, "&quot;");
+
+  function stripAccents(str) {
+    return String(str || "")
+      .normalize("NFD")
+      .replace(/[\u0300-\u036f]/g, "")
+      .replace(/đ/g, "d")
+      .replace(/Đ/g, "D")
+      .toLowerCase();
+  }
+
+  async function sha256Hex(text) {
+    const enc = new TextEncoder().encode(String(text || ""));
+    if (window.crypto && window.crypto.subtle) {
+      const buf = await window.crypto.subtle.digest("SHA-256", enc);
+      return Array.from(new Uint8Array(buf))
+        .map((b) => b.toString(16).padStart(2, "0"))
+        .join("");
+    }
+    throw new Error("Trình duyệt không hỗ trợ Web Crypto SHA-256");
+  }
+
+  function fmtDuration(sec) {
+    const s = Math.max(0, Math.floor(Number(sec) || 0));
+    const m = Math.floor(s / 60);
+    const r = s % 60;
+    return m > 0 ? `${m}p ${String(r).padStart(2, "0")}s` : `${r}s`;
+  }
+
+  function fmtTimeHHMM(iso) {
+    const ms = Date.parse(iso || "");
+    if (!Number.isFinite(ms)) return "--:--";
+    const d = new Date(ms);
+    return `${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`;
+  }
+
+  function evaluatePcOnline(statusDoc, nowMs) {
+    const now = Number(nowMs || Date.now());
+    const iso = statusDoc && statusDoc.pc_online_at;
+    const ts = Date.parse(iso || "");
+    if (!Number.isFinite(ts)) {
+      return { online: false, ageSec: Infinity, label: "⚫ Admin-PC Đang Tắt (chưa có tín hiệu)" };
+    }
+    const ageSec = Math.max(0, (now - ts) / 1000);
+    const online = ageSec <= ONLINE_WINDOW_SEC;
+    if (online) {
+      const gpu = statusDoc.gpu || {};
+      const disk = statusDoc.disk_d || {};
+      const gpuTxt = gpu.free_gb != null ? `GPU trống ${gpu.free_gb} GB` : "GPU sẵn sàng";
+      const diskTxt = disk.free_gb != null ? `Ổ D: ${disk.free_gb} GB` : "";
+      return {
+        online: true,
+        ageSec,
+        shortLabel: "🟢 Admin-PC Mở",
+        label: `🟢 Admin-PC Đang Mở · ${gpuTxt}${diskTxt ? " · " + diskTxt : ""}`,
+      };
+    }
+    return {
+      online: false,
+      ageSec,
+      shortLabel: "⚫ PC Tắt",
+      label: `⚫ Admin-PC Đang Tắt (lần cuối ${fmtTimeHHMM(iso)})`,
+    };
+  }
+
+  const V48RemotePWA = {
+    statusDoc: null,
+    catalogDoc: null,
+    page: 1,
+    pollTimer: null,
+    _remoteFolderId: "",
+
+    getPinHash() {
+      return localStorage.getItem(PIN_HASH_KEY) || "";
+    },
+
+    async setPin(pinPlain) {
+      const clean = String(pinPlain || "").trim();
+      if (!/^\d{6}$/.test(clean)) {
+        throw new Error("Mã PIN ghép đôi phải gồm đúng 6 chữ số.");
+      }
+      const h = await sha256Hex(clean);
+      localStorage.setItem(PIN_HASH_KEY, h);
+      this.renderPinState();
+      return h;
+    },
+
+    clearPin() {
+      localStorage.removeItem(PIN_HASH_KEY);
+      this.renderPinState();
+    },
+
+    loadCached() {
+      try {
+        const s = localStorage.getItem(CACHE_STATUS_KEY);
+        if (s) this.statusDoc = JSON.parse(s);
+      } catch (_) {}
+      try {
+        const c = localStorage.getItem(CACHE_CATALOG_KEY);
+        if (c) this.catalogDoc = JSON.parse(c);
+      } catch (_) {}
+    },
+
+    async ensureRemoteFolderId() {
+      if (this._remoteFolderId) return this._remoteFolderId;
+      const app = window.AkiPWA;
+      if (!app || !app.accessToken) return "";
+      const q = encodeURIComponent(
+        "name='remote' and mimeType='application/vnd.google-apps.folder' and trashed=false"
+      );
+      const r = await app.driveFetch(`/drive/v3/files?q=${q}&fields=files(id,name)`);
+      if (r.ok) {
+        const data = await r.json();
+        if (data.files && data.files[0] && data.files[0].id) {
+          this._remoteFolderId = data.files[0].id;
+          return this._remoteFolderId;
+        }
+      }
+      return "";
+    },
+
+    async downloadDriveJson(name) {
+      const app = window.AkiPWA;
+      if (!app || !app.accessToken) return null;
+      const f = await app.findDriveFileByName(name);
+      if (!f || !f.id) return null;
+      const resp = await app.driveFetch(`/drive/v3/files/${encodeURIComponent(f.id)}?alt=media`);
+      if (!resp.ok) throw new Error(`Drive đọc ${name} HTTP ${resp.status}`);
+      return resp.json();
+    },
+
+    async uploadDriveJson(name, obj) {
+      const app = window.AkiPWA;
+      if (!app || !app.accessToken) {
+        throw new Error("Cần kết nối Google Drive trước khi gửi lệnh lên Admin-PC.");
+      }
+      const existing = await app.findDriveFileByName(name);
+      const payload = JSON.stringify(obj, null, 2);
+      if (existing && existing.id) {
+        const r = await app.driveFetch(
+          `/upload/drive/v3/files/${encodeURIComponent(existing.id)}?uploadType=media&fields=id`,
+          {
+            method: "PATCH",
+            headers: { "Content-Type": "application/json; charset=UTF-8" },
+            body: payload,
+          }
+        );
+        if (!r.ok) throw new Error(`Drive cập nhật ${name} HTTP ${r.status}`);
+        return r.json();
+      }
+      const folderId = await this.ensureRemoteFolderId();
+      const meta = { name, mimeType: "application/json" };
+      if (folderId) meta.parents = [folderId];
+      const boundary = "aki_v48_remote_" + Date.now();
+      const body =
+        `--${boundary}\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n` +
+        JSON.stringify(meta) +
+        `\r\n--${boundary}\r\nContent-Type: application/json\r\n\r\n` +
+        payload +
+        `\r\n--${boundary}--`;
+      const r = await app.driveFetch("/upload/drive/v3/files?uploadType=multipart&fields=id", {
+        method: "POST",
+        headers: { "Content-Type": `multipart/related; boundary=${boundary}` },
+        body,
+      });
+      if (!r.ok) throw new Error(`Drive tạo ${name} HTTP ${r.status}`);
+      return r.json();
+    },
+
+    async refreshAll(forceCatalog) {
+      const app = window.AkiPWA;
+      if (!app || !app.accessToken) {
+        this.renderStatus();
+        this.renderCatalog();
+        this.renderRenderBookSelect();
+        this.renderJobs();
+        return;
+      }
+      try {
+        const st = await this.downloadDriveJson("pc_status.json");
+        if (st) {
+          this.statusDoc = st;
+          try { localStorage.setItem(CACHE_STATUS_KEY, JSON.stringify(st)); } catch (_) {}
+        }
+      } catch (e) {
+        console.warn("v48 pc_status error:", e);
+      }
+
+      const needCat =
+        forceCatalog ||
+        !this.catalogDoc ||
+        (this.statusDoc &&
+          this.statusDoc.catalog_sha256 &&
+          this.catalogDoc.catalog_sha256 !== this.statusDoc.catalog_sha256);
+      if (needCat) {
+        try {
+          const cat = await this.downloadDriveJson("pc_epub_catalog.json");
+          if (cat) {
+            this.catalogDoc = cat;
+            try { localStorage.setItem(CACHE_CATALOG_KEY, JSON.stringify(cat)); } catch (_) {}
+          }
+        } catch (e) {
+          console.warn("v48 catalog error:", e);
+        }
+      }
+
+      this.renderStatus();
+      this.renderCatalog();
+      this.renderRenderBookSelect();
+      this.renderJobs();
+    },
+
+    async enqueueCommand(commandType, payload) {
+      const app = window.AkiPWA;
+      const pinHash = this.getPinHash();
+      if (!pinHash) {
+        app && app.toast("🔐 Hãy nhập Mã PIN 6 số từ App PC trước khi gửi lệnh!");
+        app && app.switchTab("remote");
+        document.getElementById("v48-rem-pin-input")?.focus();
+        return null;
+      }
+      if (!app || !app.accessToken) {
+        app && app.toast("☁ Hãy kết nối Google Drive trước khi điều khiển PC!");
+        return null;
+      }
+
+      let queue = null;
+      try {
+        queue = await this.downloadDriveJson("command_queue.json");
+      } catch (_) {}
+      if (!queue || !Array.isArray(queue.commands)) {
+        queue = { schema: "aki.remote.command_queue.v1", updated_at: "", commands: [] };
+      }
+
+      const cmdId = `cmd_${Date.now()}_${Math.random().toString(16).slice(2, 8)}`;
+      const cmd = {
+        command_id: cmdId,
+        command_type: commandType,
+        pin_sha256: pinHash,
+        client_device: (app.cfg && app.cfg.deviceName) || "Mobile-PWA",
+        created_at: new Date().toISOString(),
+        status: "queued",
+        payload: payload || {},
+      };
+      queue.commands.push(cmd);
+      if (queue.commands.length > 60) {
+        queue.commands = queue.commands.slice(-60);
+      }
+      queue.updated_at = new Date().toISOString();
+      await this.uploadDriveJson("command_queue.json", queue);
+
+      // Optimistic display in recent commands until PC heartbeat echoes back
+      if (!this.statusDoc) this.statusDoc = {};
+      if (!Array.isArray(this.statusDoc.recent_commands)) this.statusDoc.recent_commands = [];
+      this.statusDoc.recent_commands.unshift({
+        command_id: cmdId,
+        command_type: commandType,
+        status: "queued",
+        message: "Đã gửi lên Google Drive · Đang chờ Admin-PC nhận lệnh (≤ 15s)…",
+        updated_at: cmd.created_at,
+        client_device: cmd.client_device,
+      });
+      this.renderJobs();
+      app.toast(`🚀 Đã gửi lệnh ${commandType} lên Admin-PC!`);
+      this.startPolling();
+      return cmd;
+    },
+
+    renderPinState() {
+      const hash = this.getPinHash();
+      const badge = document.getElementById("v48-rem-pin-badge");
+      const formRow = document.getElementById("v48-rem-pin-form");
+      const pairedRow = document.getElementById("v48-rem-pin-paired");
+      if (badge) {
+        badge.textContent = hash ? "🔐 Đã ghép đôi PIN (SHA-256)" : "⚠ Chưa nhập PIN 6 số";
+        badge.className = hash ? "v48-pill is-ok" : "v48-pill is-warn";
+      }
+      if (formRow) formRow.hidden = Boolean(hash);
+      if (pairedRow) pairedRow.hidden = !hash;
+    },
+
+    renderStatus() {
+      const info = evaluatePcOnline(this.statusDoc);
+      const topPill = document.getElementById("pwa-pc-status-pill");
+      if (topPill) {
+        topPill.textContent = info.shortLabel || "⚫ PC Tắt";
+        topPill.title = info.label;
+        topPill.classList.toggle("is-online", info.online);
+      }
+      const banner = document.getElementById("v48-rem-status-text");
+      if (banner) banner.textContent = info.label;
+      const meta = document.getElementById("v48-rem-status-meta");
+      if (meta && this.statusDoc) {
+        const st = this.statusDoc;
+        const host = st.pc_hostname || "Admin-PC";
+        const catCnt = Number(st.catalog_total_files || (this.catalogDoc && this.catalogDoc.total_files) || 0);
+        const lockSt = (st.gpu_lock && st.gpu_lock.busy) ? `🔒 GPU bận (${st.gpu_lock.owner || "job"})` : "🟢 GPU Rảnh";
+        meta.textContent = `${host} · ${lockSt} · Kho nguồn PC: ${catCnt} sách (.epub/.txt/.pdf) · Zero-Port Drive Mailbox`;
+      }
+    },
+
+    renderCatalog() {
+      const listEl = document.getElementById("v48-rem-catalog-list");
+      const pagerEl = document.getElementById("v48-rem-catalog-pager");
+      const subSel = document.getElementById("v48-rem-sub-filter");
+      const summaryEl = document.getElementById("v48-rem-catalog-summary");
+      if (!listEl) return;
+
+      const items = (this.catalogDoc && Array.isArray(this.catalogDoc.items)) ? this.catalogDoc.items : [];
+      if (subSel) {
+        const curVal = subSel.value || "";
+        const subs = Array.from(new Set(items.map((x) => x.subfolder || "(Thư mục gốc)"))).sort();
+        if (subSel.options.length !== subs.length + 1) {
+          subSel.innerHTML =
+            `<option value="">Tất cả thư mục con (${subs.length})</option>` +
+            subs.map((s) => `<option value="${esc(s)}">${esc(s)}</option>`).join("");
+          subSel.value = curVal;
+        }
+      }
+
+      const qRaw = (document.getElementById("v48-rem-search")?.value || "").trim();
+      const qNorm = stripAccents(qRaw);
+      const subFilter = subSel ? subSel.value : "";
+
+      const filtered = items.filter((it) => {
+        if (subFilter) {
+          const itSub = it.subfolder || "(Thư mục gốc)";
+          if (itSub !== subFilter) return false;
+        }
+        if (qNorm) {
+          const hay = stripAccents(`${it.title_guess || ""} ${it.filename || ""} ${it.subfolder || ""}`);
+          if (!hay.includes(qNorm)) return false;
+        }
+        return true;
+      });
+
+      const totalPages = Math.max(1, Math.ceil(filtered.length / PAGE_SIZE));
+      if (this.page > totalPages) this.page = totalPages;
+      if (this.page < 1) this.page = 1;
+      const startIdx = (this.page - 1) * PAGE_SIZE;
+      const slice = filtered.slice(startIdx, startIdx + PAGE_SIZE);
+
+      if (summaryEl) {
+        summaryEl.textContent = items.length
+          ? `Tìm thấy ${filtered.length} / ${items.length} sách trong D:\\AI\\Aki Reader\\Epub tổng hợp (Trang ${this.page}/${totalPages} · chỉ đọc metadata).`
+          : "Chưa nạp danh mục Kho EPUB trên PC. Kết nối Google Drive và bấm ↻ Cập nhật (hoặc mở App PC để tự đẩy danh mục).";
+      }
+
+      if (!slice.length) {
+        listEl.innerHTML = `<div class="muted" style="padding:10px 0">Không có sách nào khớp bộ lọc.</div>`;
+      } else {
+        listEl.innerHTML = slice
+          .map((it) => {
+            const ext = String(it.ext || ".epub").replace(/^\./, "").toUpperCase();
+            const imp = Boolean(it.imported_book_id);
+            const sub = it.subfolder ? `📁 ${esc(it.subfolder)} · ` : "";
+            return `
+            <div class="v48-cat-row">
+              <div class="v48-cat-main">
+                <div class="v48-cat-title">${esc(it.title_guess || it.filename)}</div>
+                <div class="v48-cat-meta">${sub}<span class="v48-ext">${esc(ext)}</span> · ${Number(it.size_mb || 0).toFixed(2)} MB ${imp ? '<span class="v48-pill is-ok">✓ Đã nhập</span>' : ""}</div>
+              </div>
+              <div class="v48-cat-act">
+                ${
+                  imp
+                    ? `<button type="button" class="btn btn-secondary btn-sm" data-v48-open-book="${esc(it.imported_book_id)}">📖 Mở</button>`
+                    : ""
+                }
+                <button type="button" class="btn btn-primary btn-sm" data-v48-import-folder="${esc(it.folder_id || "epub_tong_hop")}" data-v48-import-rel="${esc(it.rel_path)}" data-v48-import-title="${esc(it.title_guess || it.filename)}">📥 Nhập sách</button>
+              </div>
+            </div>`;
+          })
+          .join("");
+      }
+
+      if (pagerEl) {
+        pagerEl.hidden = totalPages <= 1;
+        pagerEl.innerHTML = `
+          <button type="button" class="btn btn-ghost btn-sm" id="btn-v48-page-prev" ${this.page <= 1 ? "disabled" : ""}>← Trước</button>
+          <span class="muted">Trang ${this.page} / ${totalPages}</span>
+          <button type="button" class="btn btn-ghost btn-sm" id="btn-v48-page-next" ${this.page >= totalPages ? "disabled" : ""}>Sau →</button>
+        `;
+        document.getElementById("btn-v48-page-prev")?.addEventListener("click", () => {
+          this.page = Math.max(1, this.page - 1);
+          this.renderCatalog();
+        });
+        document.getElementById("btn-v48-page-next")?.addEventListener("click", () => {
+          this.page = Math.min(totalPages, this.page + 1);
+          this.renderCatalog();
+        });
+      }
+    },
+
+    renderRenderBookSelect() {
+      const sel = document.getElementById("v48-rem-book-select");
+      if (!sel) return;
+      const cur = sel.value;
+      const byId = new Map();
+      const stBooks = (this.statusDoc && Array.isArray(this.statusDoc.books)) ? this.statusDoc.books : [];
+      stBooks.forEach((b) => {
+        if (b && b.book_id) byId.set(b.book_id, b.title || b.book_id);
+      });
+      const libBooks = (window.AkiPWA && window.AkiPWA.libraryIndex && window.AkiPWA.libraryIndex.books) || [];
+      libBooks.forEach((b) => {
+        if (b && b.book_id && !byId.has(b.book_id)) byId.set(b.book_id, b.title || b.book_id);
+      });
+      if (!byId.size) {
+        byId.set("xich-tam-tuan-thien", "Xích Tâm Tuần Thiên");
+      }
+      sel.innerHTML = Array.from(byId.entries())
+        .map(([id, title]) => `<option value="${esc(id)}">${esc(title)}</option>`)
+        .join("");
+      if (cur && byId.has(cur)) sel.value = cur;
+      else if (window.AkiPWA && window.AkiPWA.activeBookId && byId.has(window.AkiPWA.activeBookId)) {
+        sel.value = window.AkiPWA.activeBookId;
+      }
+    },
+
+    validateChapterRange() {
+      const s = Number(document.getElementById("v48-rem-ch-start")?.value || 0);
+      const e = Number(document.getElementById("v48-rem-ch-end")?.value || s);
+      const warn = document.getElementById("v48-rem-immutable-warn");
+      const btn = document.getElementById("btn-v48-rem-render");
+      const lo = Math.min(s, e);
+      const hi = Math.max(s, e);
+      const hitsImmutable = hi >= 2470 && lo <= 2500;
+      if (warn) {
+        warn.hidden = !hitsImmutable;
+        if (hitsImmutable) {
+          warn.textContent = "🔒 Ch.2470..Ch.2500 bị KHÓA BẤT BIẾN (IMMUTABLE_DONE) — không được render đè! Hãy chọn từ Ch.2501 trở đi.";
+        }
+      }
+      if (btn) btn.disabled = hitsImmutable || s <= 0;
+      return !hitsImmutable && s > 0;
+    },
+
+    renderJobs() {
+      const box = document.getElementById("v48-rem-active-job");
+      const hist = document.getElementById("v48-rem-history");
+      const st = this.statusDoc || {};
+      const active = st.active_job;
+
+      if (box) {
+        if (active && active.command_id) {
+          const pct = Math.max(0, Math.min(100, Number(active.progress_pct || 0)));
+          const stIdx = Number(active.stage_idx || 0);
+          const stTot = Number(active.stage_total || 7);
+          const elapsed = fmtDuration(active.elapsed_sec || 0);
+          const eta = active.eta_sec != null ? fmtDuration(active.eta_sec) : "đang ước tính…";
+          box.innerHTML = `
+            <div class="v48-job-live">
+              <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap">
+                <strong>⚡ ${esc(active.command_type || "JOB")} · ${esc(active.book_title || active.book_id || "")}</strong>
+                <span class="v48-pill is-ok">Stage ${stIdx}/${stTot} · ${pct}%</span>
+              </div>
+              <div class="v48-progress-track"><div class="v48-progress-fill" style="width:${pct}%"></div></div>
+              <div class="muted" style="font-size:12.5px">${esc(active.stage_name || active.message || "Đang xử lý trên Admin-PC…")} · Đã chạy: ${elapsed} · ETA: ${eta}</div>
+              <div style="display:flex;gap:8px;margin-top:8px;flex-wrap:wrap">
+                <button type="button" class="btn btn-secondary btn-sm" id="btn-v48-job-cancel" data-cmd-id="${esc(active.command_id)}">⏸ Tạm dừng / ✕ Hủy lệnh</button>
+              </div>
+            </div>
+          `;
+          document.getElementById("btn-v48-job-cancel")?.addEventListener("click", (ev) => {
+            const cid = ev.currentTarget.getAttribute("data-cmd-id");
+            this.enqueueCommand("CANCEL_OR_PAUSE_JOB", { target_command_id: cid });
+          });
+        } else {
+          box.innerHTML = `<div class="muted" style="font-size:13px">Hiện chưa có tác vụ nào đang chạy trên Admin-PC.</div>`;
+        }
+      }
+
+      if (hist) {
+        const recent = Array.isArray(st.recent_commands) ? st.recent_commands.slice(0, 12) : [];
+        if (!recent.length) {
+          hist.innerHTML = `<div class="muted" style="font-size:12.5px">Chưa có lịch sử lệnh từ xa.</div>`;
+        } else {
+          hist.innerHTML = recent
+            .map((rc) => {
+              const ok = rc.status === "completed";
+              const bad = String(rc.status || "").startsWith("REJECTED") || rc.status === "failed";
+              const pillCls = ok ? "is-ok" : bad ? "is-bad" : "is-warn";
+              let cta = "";
+              if (ok && rc.command_type === "RENDER_CHAPTERS" && rc.result_chapter) {
+                cta = `<button type="button" class="btn btn-primary btn-sm" data-v48-dl-open-book="${esc(rc.result_book_id || "")}" data-v48-dl-open-ch="${Number(rc.result_chapter)}">⬇ Tải &amp; Mở ngay (Ch.${Number(rc.result_chapter)})</button>`;
+              } else if (ok && rc.command_type === "IMPORT_PC_BOOK" && rc.result_book_id) {
+                cta = `<button type="button" class="btn btn-primary btn-sm" data-v48-open-book="${esc(rc.result_book_id)}">📖 Mở đọc ngay</button>`;
+              }
+              return `
+              <div class="v48-hist-row">
+                <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;flex-wrap:wrap">
+                  <strong>${esc(rc.command_type)}</strong>
+                  <span class="v48-pill ${pillCls}">${esc(rc.status)}</span>
+                </div>
+                <div class="muted" style="font-size:12px;margin-top:3px">${esc(rc.message || "")}</div>
+                ${cta ? `<div style="margin-top:6px">${cta}</div>` : ""}
+              </div>`;
+            })
+            .join("");
+        }
+      }
+    },
+
+    async openCompletedBook(bookId, chNum) {
+      const app = window.AkiPWA;
+      if (!app) return;
+      app.toast("↻ Đang cập nhật thư viện mới nhất từ Google Drive…");
+      try {
+        await app.loadLibraryIndex();
+      } catch (_) {}
+      if (bookId) {
+        const libBooks = (app.libraryIndex && app.libraryIndex.books) || [];
+        const b = libBooks.find((x) => x.book_id === bookId);
+        if (b && chNum) {
+          const ch = (b.chapters || []).find((c) => Number(c.chapter_number) === Number(chNum));
+          if (ch && app.openChapter) {
+            await app.openChapter(b, ch, "cinema");
+            return;
+          }
+        }
+        if (app.selectBook) app.selectBook(bookId);
+        app.switchTab(chNum ? "read" : "library");
+      }
+    },
+
+    async triggerOneClickReadRender() {
+      const app = window.AkiPWA;
+      if (!app) return;
+      const bookId = app.activeBookId || (app.activeChapterMeta && app.activeChapterMeta.book_id) || "";
+      const chNum = Number(app.activeReadChapterNum || (app.activeChapterMeta && app.activeChapterMeta.chapter_number) || 0);
+      if (!bookId || chNum <= 0) {
+        app.toast("Hãy mở một chương truyện trước khi gửi lệnh render lên PC.");
+        return;
+      }
+      if (chNum >= 2470 && chNum <= 2500) {
+        app.toast("🔒 Ch.2470..Ch.2500 bị khóa bất biến (IMMUTABLE_DONE) và đã có sẵn gói Cinema/Audio!");
+        return;
+      }
+      await this.enqueueCommand("RENDER_CHAPTERS", {
+        book_id: bookId,
+        start_chapter: chNum,
+        end_chapter: chNum,
+        style_id: "AUTO",
+        voice_mode: "voiceforge_v47_drama",
+      });
+    },
+
+    startPolling() {
+      if (this.pollTimer) return;
+      this.pollTimer = setInterval(() => {
+        const view = document.getElementById("pwa-view-remote");
+        const visible = view && !view.hidden && !document.hidden;
+        const hasActive = Boolean(this.statusDoc && this.statusDoc.active_job);
+        if (visible || hasActive) {
+          this.refreshAll(false);
+        }
+      }, 10000);
+    },
+
+    bindUI() {
+      document.getElementById("pwa-pc-status-pill")?.addEventListener("click", () => {
+        window.AkiPWA && window.AkiPWA.switchTab("remote");
+      });
+      document.getElementById("btn-open-remote-studio")?.addEventListener("click", () => {
+        window.AkiPWA && window.AkiPWA.switchTab("remote");
+      });
+      document.getElementById("btn-v48-rem-refresh")?.addEventListener("click", () => {
+        this.refreshAll(true);
+      });
+      document.getElementById("btn-v48-rem-pin-save")?.addEventListener("click", async () => {
+        const inp = document.getElementById("v48-rem-pin-input");
+        try {
+          await this.setPin(inp ? inp.value : "");
+          if (inp) inp.value = "";
+          window.AkiPWA && window.AkiPWA.toast("🔐 Đã ghép đôi Remote Pair PIN (chỉ lưu SHA-256)!");
+        } catch (e) {
+          window.AkiPWA && window.AkiPWA.toast(e.message);
+        }
+      });
+      document.getElementById("btn-v48-rem-pin-clear")?.addEventListener("click", () => {
+        this.clearPin();
+      });
+
+      document.getElementById("v48-rem-search")?.addEventListener("input", () => {
+        this.page = 1;
+        this.renderCatalog();
+      });
+      document.getElementById("v48-rem-sub-filter")?.addEventListener("change", () => {
+        this.page = 1;
+        this.renderCatalog();
+      });
+
+      document.getElementById("v48-rem-catalog-list")?.addEventListener("click", (ev) => {
+        const impBtn = ev.target.closest("[data-v48-import-rel]");
+        if (impBtn) {
+          const folderId = impBtn.getAttribute("data-v48-import-folder") || "epub_tong_hop";
+          const relPath = impBtn.getAttribute("data-v48-import-rel") || "";
+          const title = impBtn.getAttribute("data-v48-import-title") || relPath;
+          const runCodex = Boolean(document.getElementById("v48-rem-import-codex")?.checked);
+          this.enqueueCommand("IMPORT_PC_BOOK", {
+            folder_id: folderId,
+            rel_path: relPath,
+            title_guess: title,
+            run_codex_first_10: runCodex,
+          });
+          return;
+        }
+        const openBtn = ev.target.closest("[data-v48-open-book]");
+        if (openBtn) {
+          this.openCompletedBook(openBtn.getAttribute("data-v48-open-book"), 0);
+        }
+      });
+
+      document.getElementById("v48-rem-history")?.addEventListener("click", (ev) => {
+        const dlBtn = ev.target.closest("[data-v48-dl-open-ch]");
+        if (dlBtn) {
+          this.openCompletedBook(
+            dlBtn.getAttribute("data-v48-dl-open-book"),
+            Number(dlBtn.getAttribute("data-v48-dl-open-ch") || 0)
+          );
+          return;
+        }
+        const openBtn = ev.target.closest("[data-v48-open-book]");
+        if (openBtn) {
+          this.openCompletedBook(openBtn.getAttribute("data-v48-open-book"), 0);
+        }
+      });
+
+      document.getElementById("v48-rem-ch-start")?.addEventListener("input", () => this.validateChapterRange());
+      document.getElementById("v48-rem-ch-end")?.addEventListener("input", () => this.validateChapterRange());
+
+      document.getElementById("btn-v48-rem-render")?.addEventListener("click", () => {
+        if (!this.validateChapterRange()) return;
+        const bookId = document.getElementById("v48-rem-book-select")?.value || "";
+        const startCh = Number(document.getElementById("v48-rem-ch-start")?.value || 2501);
+        const endCh = Number(document.getElementById("v48-rem-ch-end")?.value || startCh);
+        const styleId = document.getElementById("v48-rem-style-select")?.value || "AUTO";
+        const voiceMode = document.getElementById("v48-rem-voice-select")?.value || "voiceforge_v47_drama";
+        this.enqueueCommand("RENDER_CHAPTERS", {
+          book_id: bookId,
+          start_chapter: startCh,
+          end_chapter: endCh,
+          style_id: styleId,
+          voice_mode: voiceMode,
+        });
+      });
+
+      document.getElementById("btn-pwa-read-remote-render")?.addEventListener("click", () => {
+        this.triggerOneClickReadRender();
+      });
+
+      document.querySelectorAll('[data-tab="remote"]').forEach((b) => {
+        b.addEventListener("click", () => {
+          this.refreshAll(false);
+          this.startPolling();
+        });
+      });
+    },
+
+    init() {
+      this.loadCached();
+      this.renderPinState();
+      this.renderStatus();
+      this.renderCatalog();
+      this.renderRenderBookSelect();
+      this.renderJobs();
+      this.validateChapterRange();
+      this.bindUI();
+      setTimeout(() => this.refreshAll(false), 1200);
+      this.startPolling();
+    },
+  };
+
+  window.V48RemotePWA = V48RemotePWA;
+  window.V48EvaluatePcOnline = evaluatePcOnline;
+  if (document.readyState === "loading") {
+    document.addEventListener("DOMContentLoaded", () => V48RemotePWA.init());
+  } else {
+    V48RemotePWA.init();
+  }
+})();

@@ -7,7 +7,7 @@
   <meta name="theme-color" content="#0c1017">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
-  <title>AKI Reader Cloud · V48.0 STABLE-RC</title>
+  <title>AKI Reader Cloud · V48.0 REMOTE STUDIO</title>
   <link rel="manifest" href="./manifest.webmanifest">
   <link rel="icon" href="./icon.svg" type="image/svg+xml">
   <link rel="apple-touch-icon" href="./icon-192.png">
@@ -19,8 +19,9 @@
     <header class="pwa-topbar">
       <div class="pwa-brand">
         <span class="brand-mark">AKI</span>
-        <span class="brand-text">Cloud PWA <small>V48.0 STABLE-RC</small></span>
+        <span class="brand-text">Cloud PWA <small>V48.0</small></span>
         <span class="net-pill" id="pwa-net-pill">Sẵn sàng</span>
+        <button type="button" class="v48-pc-pill" id="pwa-pc-status-pill" title="Trạng thái Admin-PC (bấm để mở Điều khiển PC)">⚫ PC Tắt</button>
       </div>
       <nav class="pwa-nav" aria-label="Điều hướng Cloud PWA">
         <button type="button" class="nav-tab is-active" data-tab="library">Thư viện</button>
@@ -28,8 +29,9 @@
         <button type="button" class="nav-tab" data-tab="listen">Nghe</button>
         <button type="button" class="nav-tab" data-tab="cinema">Cinema</button>
         <button type="button" class="nav-tab" data-tab="codex">Bách khoa</button>
-        <button type="button" class="nav-tab" data-tab="audition">🎙 Tuyển giọng</button>
-        <button type="button" class="nav-tab" data-tab="cloud">Drive &amp; Offline</button>
+        <button type="button" class="nav-tab" data-tab="audition">🎙 Giọng</button>
+        <button type="button" class="nav-tab" data-tab="remote">🖥 Điều khiển PC</button>
+        <button type="button" class="nav-tab" data-tab="cloud">Drive</button>
       </nav>
       <div class="pwa-actions">
         <button type="button" class="icon-btn" id="btn-pwa-theme" title="Đổi nền Sáng / Sepia / Tối OLED">◐</button>
@@ -62,6 +64,7 @@
               <button type="button" class="btn btn-secondary" id="btn-refresh-library">↻ Nạp thư viện</button>
               <button type="button" class="btn btn-accent" id="btn-download-fullbook">📚 Tải toàn bộ sách chữ</button>
               <button type="button" class="btn btn-accent" id="btn-open-audition-arena">🎙 Phòng Tuyển Giọng Voice Forge</button>
+              <button type="button" class="btn btn-accent" id="btn-open-remote-studio">🖥 Điều khiển PC (Kho EPUB)</button>
               <button type="button" class="btn btn-ghost" id="btn-open-local-akichap">📂 Mở tệp .akichap</button>
               <input type="file" id="input-local-akichap" accept=".akichap,.zip,.akibook" hidden>
             </div>
@@ -98,6 +101,7 @@
             <button type="button" class="btn btn-ghost btn-sm" id="btn-pwa-zen">🧘</button>
             <button type="button" class="btn btn-subtle btn-sm" id="btn-pwa-to-listen">🎧 Nghe</button>
             <button type="button" class="btn btn-subtle btn-sm" id="btn-pwa-to-cinema">🎬 Cinema</button>
+            <button type="button" class="btn btn-accent btn-sm" id="btn-pwa-read-remote-render" title="Gửi lệnh sang Admin-PC render Cinema + Audio chương đang đọc">🎬 Yêu cầu PC Render chương này</button>
           </div>
         </div>
         <article class="prose-wrap">
@@ -391,6 +395,87 @@
         </div>
       </section>
 
+      <!-- 5C. REMOTE PC CONTROL STUDIO (V48.0 — ZERO-PORT GOOGLE DRIVE 5TB MAILBOX) -->
+      <section class="pwa-view" id="pwa-view-remote" data-view="remote" hidden>
+        <div class="container">
+          <div class="settings-card">
+            <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap">
+              <h3 style="margin:0">🖥 Điều Khiển Admin-PC Từ Xa (0 Mở Port · Drive 5TB)</h3>
+              <button type="button" class="btn btn-secondary btn-sm" id="btn-v48-rem-refresh">↻ Cập nhật PC</button>
+            </div>
+            <div id="v48-rem-status-text" style="font-weight:700;margin-top:8px;font-size:14px">⚫ Đang kiểm tra trạng thái Admin-PC…</div>
+            <p class="muted" id="v48-rem-status-meta" style="font-size:12px">Lệnh &amp; tiến độ đi qua Google Drive 5TB (`AKI_Reader_Cloud/remote/`), không mở port mạng LAN/Internet.</p>
+            <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-top:10px;padding-top:10px;border-top:1px solid var(--border)">
+              <span class="v48-pill is-warn" id="v48-rem-pin-badge">⚠ Chưa nhập PIN 6 số</span>
+              <div id="v48-rem-pin-form" style="display:flex;gap:6px;align-items:center;flex-wrap:wrap">
+                <input type="password" inputmode="numeric" maxlength="6" id="v48-rem-pin-input" class="pwa-input" style="width:138px" placeholder="Nhập PIN 6 số" aria-label="Mã ghép đôi 6 số">
+                <button type="button" class="btn btn-primary btn-sm" id="btn-v48-rem-pin-save">🔐 Ghép đôi</button>
+              </div>
+              <div id="v48-rem-pin-paired" hidden>
+                <button type="button" class="btn btn-ghost btn-sm" id="btn-v48-rem-pin-clear">Đổi PIN</button>
+              </div>
+            </div>
+          </div>
+
+          <div class="settings-card">
+            <h3 style="margin:0 0 6px">📂 Mục 1 · Kho EPUB trên PC (`D:\AI\Aki Reader\Epub tổng hợp`)</h3>
+            <p class="muted" id="v48-rem-catalog-summary" style="font-size:12.5px;margin-bottom:8px">Đang nạp danh mục sách trên Admin-PC…</p>
+            <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:8px">
+              <input type="search" id="v48-rem-search" class="pwa-input" style="flex:1 1 200px" placeholder="Tìm nhanh tên truyện (có dấu hoặc không dấu)…" aria-label="Tìm truyện trên PC">
+              <select id="v48-rem-sub-filter" class="pwa-select" aria-label="Lọc thư mục con">
+                <option value="">Tất cả thư mục con</option>
+              </select>
+            </div>
+            <label style="display:inline-flex;align-items:center;gap:6px;font-size:12.5px;color:var(--muted);margin-bottom:8px;cursor:pointer">
+              <input type="checkbox" id="v48-rem-import-codex" checked>
+              <span>Tự quét Bách khoa Qwen4 (10 chương đầu) sau khi nhập</span>
+            </label>
+            <div id="v48-rem-catalog-list" class="v48-cat-list"></div>
+            <div id="v48-rem-catalog-pager" class="v48-pager" hidden></div>
+          </div>
+
+          <div class="settings-card">
+            <h3 style="margin:0 0 8px">🎬 Mục 2 · Ra Lệnh Render Chương (Cinema + Audio Drama V47)</h3>
+            <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:8px">
+              <label style="display:flex;flex-direction:column;gap:4px;font-size:12.5px">Sách trên PC
+                <select id="v48-rem-book-select" class="pwa-select"></select>
+              </label>
+              <label style="display:flex;flex-direction:column;gap:4px;font-size:12.5px">Từ chương
+                <input type="number" id="v48-rem-ch-start" class="pwa-input" min="1" value="2501">
+              </label>
+              <label style="display:flex;flex-direction:column;gap:4px;font-size:12.5px">Đến chương
+                <input type="number" id="v48-rem-ch-end" class="pwa-input" min="1" value="2501">
+              </label>
+              <label style="display:flex;flex-direction:column;gap:4px;font-size:12.5px">Phong cách tranh
+                <select id="v48-rem-style-select" class="pwa-select">
+                  <option value="AUTO" selected>AUTO (Qwen4 tự chọn)</option>
+                  <option value="S01">S01 · Thủy Mặc Tiên Hiệp</option>
+                  <option value="S02">S02 · Sơn Dầu Cổ Phong</option>
+                  <option value="S11">S11 · Manhua Đậm Nét</option>
+                  <option value="S21">S21 · Cyberpunk Đô Thị</option>
+                </select>
+              </label>
+              <label style="display:flex;flex-direction:column;gap:4px;font-size:12.5px">Động cơ Giọng đọc
+                <select id="v48-rem-voice-select" class="pwa-select">
+                  <option value="voiceforge_v47_drama" selected>Voice Forge Đa Giọng V47</option>
+                  <option value="piper_fast">Piper Ngọc Ngạn (Nhanh)</option>
+                </select>
+              </label>
+            </div>
+            <div id="v48-rem-immutable-warn" class="pwa-conflict-pill" style="margin-top:8px" hidden></div>
+            <div class="hero-btns" style="margin-top:10px">
+              <button type="button" class="btn btn-primary" id="btn-v48-rem-render">🚀 Gửi lệnh Render lên PC</button>
+            </div>
+          </div>
+
+          <div class="settings-card">
+            <h3 style="margin:0 0 8px">⏱ Mục 3 · Tiến Trình &amp; Lịch Sử Lệnh Trên Admin-PC</h3>
+            <div id="v48-rem-active-job"></div>
+            <div id="v48-rem-history" class="v48-hist-list" style="margin-top:10px"></div>
+          </div>
+        </div>
+      </section>
+
       <!-- 6. DRIVE & OFFLINE SETTINGS -->
       <section class="pwa-view" id="pwa-view-cloud" data-view="cloud" hidden>
         <div class="container">
@@ -509,5 +594,6 @@
   <script src="./app.js" defer></script>
   <script src="./v46_pwa.js" defer></script>
   <script src="./v47_pwa.js" defer></script>
+  <script src="./v48_remote_pwa.js" defer></script>
 </body>
 </html>

@@ -688,3 +688,84 @@ html[data-theme="amber"] body {
   border: 1px solid var(--border, rgba(255,255,255,0.1));
   font-size: 12.5px;
 }
+
+/* ==================== V48.0 REMOTE STUDIO (ZERO-PORT DRIVE MAILBOX) ==================== */
+.v48-pc-pill {
+  font-size: 11px;
+  padding: 4px 9px;
+  border-radius: 999px;
+  border: 1px solid var(--border);
+  background: var(--surface-2);
+  color: var(--muted);
+  font-weight: 700;
+  cursor: pointer;
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+.v48-pc-pill.is-online {
+  background: rgba(16, 185, 129, 0.16);
+  border-color: rgba(16, 185, 129, 0.45);
+  color: #34d399;
+}
+.v48-pill {
+  display: inline-flex;
+  align-items: center;
+  padding: 3px 9px;
+  border-radius: 999px;
+  font-size: 11.5px;
+  font-weight: 700;
+}
+.v48-pill.is-ok { background: rgba(16, 185, 129, 0.16); color: #34d399; border: 1px solid rgba(16, 185, 129, 0.4); }
+.v48-pill.is-warn { background: rgba(245, 158, 11, 0.16); color: #fbbf24; border: 1px solid rgba(245, 158, 11, 0.4); }
+.v48-pill.is-bad { background: rgba(248, 113, 113, 0.16); color: #fca5a5; border: 1px solid rgba(248, 113, 113, 0.45); }
+.v48-cat-list, .v48-hist-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.v48-cat-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 12px;
+  border-radius: 11px;
+  border: 1px solid var(--border);
+  background: rgba(255, 255, 255, 0.025);
+  flex-wrap: wrap;
+}
+.v48-cat-main { flex: 1 1 200px; min-width: 0; }
+.v48-cat-title { font-weight: 700; font-size: 13.5px; word-break: break-word; }
+.v48-cat-meta { font-size: 11.5px; color: var(--muted); margin-top: 3px; display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.v48-ext { padding: 1px 6px; border-radius: 6px; background: var(--accent-soft); color: var(--accent); font-weight: 700; font-size: 10.5px; }
+.v48-cat-act { display: flex; gap: 6px; align-items: center; flex-shrink: 0; }
+.v48-pager { display: flex; justify-content: space-between; align-items: center; gap: 8px; margin-top: 10px; }
+.v48-job-live {
+  padding: 12px;
+  border-radius: 12px;
+  border: 1px solid var(--accent);
+  background: var(--accent-soft);
+}
+.v48-progress-track {
+  height: 8px;
+  border-radius: 999px;
+  background: rgba(0, 0, 0, 0.35);
+  overflow: hidden;
+  margin: 8px 0;
+}
+.v48-progress-fill {
+  height: 100%;
+  background: linear-gradient(90deg, var(--accent), #34d399);
+  transition: width 0.25s ease;
+}
+.v48-hist-row {
+  padding: 9px 11px;
+  border-radius: 10px;
+  border: 1px solid var(--border);
+  background: rgba(255, 255, 255, 0.02);
+}
+@media (max-width: 480px) {
+  .pwa-topbar { padding: 8px 10px; gap: 6px; }
+  .brand-text { font-size: 13px; }
+  .net-pill { display: none; }
+}
