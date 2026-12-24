@@ -1,5 +1,5 @@
 /* AKI Reader V44.5 POLISHED Cloud PWA Service Worker — 3-Book Shelf + Vietnamese WOFF2 + fflate + OPFS + Codex v3 */
-const SHELL_CACHE = "aki-pwa-shell-v445b";
+const SHELL_CACHE = "aki-pwa-shell-v445c";
 const SHELL_ASSETS = [
   "./",
   "./index.html",

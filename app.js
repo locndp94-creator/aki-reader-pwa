@@ -333,6 +333,27 @@
         if (el) el.value = this.cfg.deviceName;
       }
 
+      // V44.5: Restore valid short-lived OAuth access token from tab sessionStorage so iPhone refresh doesn't drop Drive login!
+      if (!this.accessToken) {
+        try {
+          const stTok = sessionStorage.getItem("aki_pwa_drive_token") || "";
+          const stExp = Number(sessionStorage.getItem("aki_pwa_drive_exp") || 0);
+          if (stTok && stExp > Date.now() + 30000) {
+            this.accessToken = stTok;
+          } else {
+            sessionStorage.removeItem("aki_pwa_drive_token");
+            sessionStorage.removeItem("aki_pwa_drive_exp");
+          }
+        } catch (_) {}
+      }
+      // Preload Google Identity Services script eagerly so iOS Chrome never blocks OAuth popup after async script load!
+      if (navigator.onLine && !isLocalDebugOrigin() && this.cfg.clientId && (!window.google || !window.google.accounts)) {
+        const gsi = document.createElement("script");
+        gsi.src = "https://accounts.google.com/gsi/client";
+        gsi.async = true;
+        document.head.appendChild(gsi);
+      }
+
       this.updateNetPill();
       await this.requestPersistentStorage();
       await this.refreshOfflineList();
@@ -1301,9 +1322,15 @@
         }
         if (!url && fid) url = `${this.cfg.apiBase}/drive/v3/files/${encodeURIComponent(fid)}?alt=media`;
         if (!url) throw new Error("Chưa thấy full_text_pack.akibook trên Drive — hãy chạy Sync-Drive-5TB.bat trên PC.");
+        if (!this.hasValidDriveToken() && url.startsWith("https://www.googleapis.com")) {
+          this._pendingAfterLogin = () => this.downloadFullBookText();
+          this.toast("🔒 Chưa đăng nhập Google Drive trong phiên này — đang mở đăng nhập để tự tải sách chữ…");
+          this.connectGoogleDrive();
+          return;
+        }
         const headers = this.accessToken ? { Authorization: "Bearer " + this.accessToken } : {};
         const resp = await fetch(url, { headers });
-        if (!resp.ok) throw new Error("HTTP " + resp.status);
+        if (!resp.ok) throw new Error(await this.formatDriveHttpError(resp, "Tải sách chữ"));
         const res = await window.AkiZipReader.unpackAkiBookStream(resp, bid, sha);
         this.activeFullBookToc = res.toc;
         this.activeBookId = bid;
@@ -1442,6 +1469,46 @@
       return canvas.toDataURL("image/webp", 0.84);
     },
 
+    hasValidDriveToken() {
+      if (!this.accessToken) return false;
+      try {
+        const exp = Number(sessionStorage.getItem("aki_pwa_drive_exp") || 0);
+        if (exp > 0 && Date.now() >= exp) {
+          this.clearDriveToken();
+          return false;
+        }
+      } catch (_) {}
+      return true;
+    },
+
+    clearDriveToken() {
+      this.accessToken = "";
+      try {
+        sessionStorage.removeItem("aki_pwa_drive_token");
+        sessionStorage.removeItem("aki_pwa_drive_exp");
+      } catch (_) {}
+      this.updateNetPill("🔒 Phiên Drive hết hạn · Bấm kết nối", true);
+    },
+
+    async formatDriveHttpError(resp, label) {
+      let detail = "";
+      try {
+        const j = await resp.clone().json();
+        detail = (j && j.error && j.error.message) ? j.error.message : "";
+      } catch (_) {}
+      if (resp.status === 401) {
+        this.clearDriveToken();
+        return `${label}: Phiên Google Drive đã hết hạn (HTTP 401). Hãy bấm "☁ Kết nối Google Drive" để đăng nhập lại.`;
+      }
+      if (resp.status === 403) {
+        if (!this.accessToken) {
+          return `${label}: Bạn chưa đăng nhập Google Drive trong phiên này (HTTP 403). Bấm "☁ Kết nối Google Drive" trước khi tải!`;
+        }
+        return `${label} bị từ chối quyền (HTTP 403${detail ? ": " + detail : ""}). Hãy bấm "☁ Kết nối Google Drive" và chọn đúng tài khoản Google đã sync trên PC.`;
+      }
+      return `${label} thất bại: HTTP ${resp.status}${detail ? " (" + detail + ")" : ""}`;
+    },
+
     async connectGoogleDrive() {
       if (isLocalDebugOrigin() && this.cfg.apiBase !== "https://www.googleapis.com") {
         this.accessToken = this.accessToken || "mock-token";
@@ -1470,10 +1537,20 @@
           callback: async (resp) => {
             if (resp && resp.access_token) {
               this.accessToken = resp.access_token;
+              try {
+                const ttlSec = Math.max(300, Number(resp.expires_in || 3500) - 90);
+                sessionStorage.setItem("aki_pwa_drive_token", resp.access_token);
+                sessionStorage.setItem("aki_pwa_drive_exp", String(Date.now() + ttlSec * 1000));
+              } catch (_) {}
               this.updateNetPill();
               this.toast("✓ Đã kết nối Google Drive 5TB (scope drive.file)!");
               await this.loadLibraryIndex();
               await this.syncProgress("login");
+              const pending = this._pendingAfterLogin;
+              this._pendingAfterLogin = null;
+              if (typeof pending === "function") {
+                try { await pending(); } catch (_) {}
+              }
             }
           }
         });
@@ -1788,9 +1865,14 @@
         throw new Error("Chương chưa có file_id từ Google Drive.");
       }
       const url = ch.download_url || `${this.cfg.apiBase}/drive/v3/files/${encodeURIComponent(ch.file_id)}?alt=media`;
+      if (!this.hasValidDriveToken() && url.startsWith("https://www.googleapis.com")) {
+        const err = new Error("NEEDS_DRIVE_LOGIN");
+        err.code = "NEEDS_DRIVE_LOGIN";
+        throw err;
+      }
       const headers = this.accessToken ? { Authorization: "Bearer " + this.accessToken } : {};
       const resp = await fetch(url, { headers });
-      if (!resp.ok) throw new Error("Tải .akichap thất bại: HTTP " + resp.status);
+      if (!resp.ok) throw new Error(await this.formatDriveHttpError(resp, "Tải .akichap"));
       const unpacked = await window.AkiZipReader.unpackAkiChapStream(resp, cacheKey, expectedSha);
       return { unpacked, fromCache: unpacked.storageMode === "opfs_fflate_stream", cacheKey };
     },
@@ -1826,6 +1908,12 @@
         this.switchTab(targetTab || "listen");
         this.toast(fromCache ? `✓ Ch.${ch.chapter_number} sẵn sàng (${unpacked.storageMode})!` : `✓ Đã tải & giải nén Ch.${ch.chapter_number}!`);
       } catch (e) {
+        if (e && e.code === "NEEDS_DRIVE_LOGIN") {
+          this._pendingAfterLogin = () => this.openAkiChap(book, ch, targetTab);
+          this.toast(`🔒 Chưa kết nối Google Drive trong phiên này — đang mở đăng nhập để tự tải Ch.${ch.chapter_number}…`);
+          this.connectGoogleDrive();
+          return;
+        }
         this.toast("Lỗi mở .akichap: " + e.message);
       }
     },
