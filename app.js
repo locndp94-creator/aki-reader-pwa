@@ -556,7 +556,8 @@
         document.getElementById("pwa-read-drawer").hidden = true;
       };
       document.getElementById("btn-pwa-read-toc")?.addEventListener("click", () => openReadDrawer("toc"));
-      document.getElementById("btn-pwa-read-highlights")?.addEventListener("click", () => openReadDrawer("highlights"));
+      document.getElementById("btn-pwa-read-toc-bottom")?.addEventListener("click", () => openReadDrawer("toc"));
+      document.getElementById("btn-pwa-highlights-open")?.addEventListener("click", () => openReadDrawer("highlights"));
       document.getElementById("btn-pwa-drawer-close")?.addEventListener("click", closeReadDrawer);
       document.getElementById("pwa-read-drawer-backdrop")?.addEventListener("click", closeReadDrawer);
       document.querySelectorAll("[data-pwa-drawer-tab]").forEach((b) => {
@@ -986,7 +987,7 @@
 
     initPwaSelectionPopover() {
       const pop = document.getElementById("pwa-sel-pop");
-      const resBox = document.getElementById("pwa-sel-result");
+      const resBox = document.getElementById("pwa-sel-dict-out");
       const body = document.getElementById("pwa-read-body");
       if (!pop || !body) return;
       const hidePop = () => { pop.hidden = true; if (resBox) resBox.hidden = true; };
@@ -1088,17 +1089,23 @@
 
     switchReadDrawerTab(pane) {
       document.querySelectorAll("[data-pwa-drawer-tab]").forEach((b) => {
-        b.classList.toggle("is-active", b.getAttribute("data-pwa-drawer-tab") === pane);
+        const on = b.getAttribute("data-pwa-drawer-tab") === pane;
+        b.classList.toggle("btn-primary", on);
+        b.classList.toggle("btn-secondary", !on);
       });
-      document.getElementById("pwa-drawer-toc").hidden = pane !== "toc";
-      document.getElementById("pwa-drawer-highlights").hidden = pane !== "highlights";
+      const filt = document.getElementById("pwa-toc-filter");
+      if (filt) filt.hidden = pane !== "toc";
+      const tocEl = document.getElementById("pwa-drawer-toc-list");
+      const hlEl = document.getElementById("pwa-drawer-hl-list");
+      if (tocEl) tocEl.hidden = pane !== "toc";
+      if (hlEl) hlEl.hidden = pane !== "highlights";
       if (pane === "toc") this.renderReadDrawerToc();
       if (pane === "highlights") this.renderReadDrawerHighlights();
     },
 
     async renderReadDrawerToc() {
-      const list = document.getElementById("pwa-toc-list");
-      const summary = document.getElementById("pwa-toc-summary");
+      const list = document.getElementById("pwa-drawer-toc-list");
+      const titleEl = document.getElementById("pwa-drawer-title");
       if (!list) return;
       const bid = this.getActiveBookId();
       const q = (document.getElementById("pwa-toc-filter")?.value || "").trim().toLowerCase();
@@ -1112,10 +1119,10 @@
       let entries = [];
       if (this.activeFullBookToc && Array.isArray(this.activeFullBookToc.chapters) && this.activeFullBookToc.chapters.length) {
         entries = this.activeFullBookToc.chapters;
-        if (summary) summary.textContent = `📚 Đã tải toàn bộ ${entries.length} chương chữ offline (OPFS) · ${mediaChs.size} chương có Audio/Cinema.`;
+        if (titleEl) titleEl.textContent = `☰ Mục lục (${entries.length} chương OPFS)`;
       } else if (book && Array.isArray(book.chapters)) {
         entries = book.chapters.map((c) => ({ chapter_number: c.chapter_number, title: c.chapter_title || `Chương ${c.chapter_number}` }));
-        if (summary) summary.textContent = `Hiện có ${entries.length} chương Media. Bấm "📚 Tải toàn bộ sách chữ" ở Thư viện để đọc đủ cả truyện.`;
+        if (titleEl) titleEl.textContent = `☰ Mục lục (${entries.length} chương Media)`;
       }
 
       list.innerHTML = "";
@@ -1150,13 +1157,13 @@
     },
 
     renderReadDrawerHighlights() {
-      const list = document.getElementById("pwa-highlights-list");
-      const cnt = document.getElementById("pwa-hl-count");
+      const list = document.getElementById("pwa-drawer-hl-list");
+      const titleEl = document.getElementById("pwa-drawer-title");
       const bid = this.getActiveBookId();
       const cur = this.progressDoc.books && this.progressDoc.books[bid];
       const bms = ((cur && cur.bookmarks) || []).filter((x) => !x.deleted);
       const anns = ((cur && cur.annotations) || []).filter((x) => !x.deleted);
-      if (cnt) cnt.textContent = String(bms.length + anns.length);
+      if (titleEl && list && !list.hidden) titleEl.textContent = `🖍 Dấu & Highlight (${bms.length + anns.length})`;
       if (!list) return;
       list.innerHTML = "";
       if (!bms.length && !anns.length) {
