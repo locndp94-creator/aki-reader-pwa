@@ -68,25 +68,45 @@
 
     metaEl.textContent = `Khóa chống spoiler ≤ Ch.${maxCh} · ${nodes.length} thực thể · ${edges.length} cạnh thời gian · ${arcs.length} Chặng ngữ nghĩa.`;
 
-    const showN = nodes.slice(0, 7);
-    const idSet = new Set(showN.map((n) => n.id));
-    const showE = edges.filter((e) => idSet.has(e.source) && idSet.has(e.target)).slice(0, 10);
-    const W = 340, H = 220, cx = W / 2, cy = H / 2;
+    const byId = {};
+    nodes.forEach((n) => { byId[n.id] = n; });
+    const pairEdge = {};
+    edges.forEach((e) => {
+      if (!e.source || !e.target || e.source === e.target) return;
+      const k = e.source < e.target ? `${e.source}|${e.target}` : `${e.target}|${e.source}`;
+      pairEdge[k] = e;
+    });
+    const dedupEdges = Object.values(pairEdge);
+    const center = nodes[0];
+    const showN = center ? [center] : [];
+    const seenN = new Set(showN.map((n) => n.id));
+    if (center) {
+      dedupEdges.forEach((e) => {
+        if (showN.length >= 6) return;
+        const other = e.source === center.id ? e.target : (e.target === center.id ? e.source : "");
+        if (other && !seenN.has(other) && byId[other]) { seenN.add(other); showN.push(byId[other]); }
+      });
+    }
+    nodes.forEach((n) => { if (showN.length < 6 && !seenN.has(n.id)) { seenN.add(n.id); showN.push(n); } });
+    const showE = dedupEdges.filter((e) => seenN.has(e.source) && seenN.has(e.target)).slice(0, 8);
+    const W = 340, H = 240, cx = W / 2, cy = H / 2;
     const pos = {};
     if (showN.length) {
       pos[showN[0].id] = { x: cx, y: cy };
       const ring = showN.slice(1);
       ring.forEach((n, i) => {
         const ang = (i / Math.max(1, ring.length)) * Math.PI * 2 - Math.PI / 2;
-        pos[n.id] = { x: cx + Math.cos(ang) * 118, y: cy + Math.sin(ang) * 76 };
+        pos[n.id] = { x: cx + Math.cos(ang) * 114, y: cy + Math.sin(ang) * 82 };
       });
     }
     const eSvg = showE.map((e) => {
       const a = pos[e.source], b = pos[e.target];
       if (!a || !b) return "";
-      const mx = (a.x + b.x) / 2, my = (a.y + b.y) / 2;
-      return `<line x1="${a.x.toFixed(1)}" y1="${a.y.toFixed(1)}" x2="${b.x.toFixed(1)}" y2="${b.y.toFixed(1)}" stroke="rgba(212,166,86,0.55)" stroke-width="1.4"/>
-        <text x="${mx.toFixed(1)}" y="${(my - 2).toFixed(1)}" fill="#fbbf24" font-size="8.5" text-anchor="middle">${esc((e.predicate || "").slice(0, 14))} (Ch.${e.valid_from_ch || 1})</text>`;
+      const mx = a.x + (b.x - a.x) * 0.56, my = a.y + (b.y - a.y) * 0.56;
+      const lbl = `${(e.predicate || "").slice(0, 12)} (Ch.${e.valid_from_ch || 1})`;
+      return `<line x1="${a.x.toFixed(1)}" y1="${a.y.toFixed(1)}" x2="${b.x.toFixed(1)}" y2="${b.y.toFixed(1)}" stroke="rgba(212,166,86,0.58)" stroke-width="1.4"/>
+        <rect x="${(mx - 48).toFixed(1)}" y="${(my - 8).toFixed(1)}" width="96" height="15" rx="5" fill="rgba(12,16,23,0.92)" stroke="rgba(212,166,86,0.35)" stroke-width="0.7"/>
+        <text x="${mx.toFixed(1)}" y="${(my + 2.5).toFixed(1)}" fill="#fbbf24" font-size="8" text-anchor="middle">${esc(lbl)}</text>`;
     }).join("");
     const nSvg = showN.map((n, i) => {
       const p = pos[n.id];
