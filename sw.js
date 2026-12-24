@@ -1,5 +1,5 @@
-/* AKI Reader V48.2 FULL PARITY & AI CHARACTER BIBLE STUDIO Cloud PWA Service Worker */
-const SHELL_CACHE = "aki-pwa-shell-v482-codex";
+/* AKI Reader V48.3 GOLDEN FINAL Cloud PWA Service Worker */
+const SHELL_CACHE = "aki-pwa-shell-v483-golden";
 const SHELL_ASSETS = [
   "./",
   "./index.html",

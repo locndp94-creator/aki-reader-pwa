@@ -267,6 +267,7 @@
           variant_type: variant,
           custom_prompt: prompt,
           set_as_primary: setPrimary,
+          set_as_main_avatar: setPrimary,
         });
         if (cmd && stEl) {
           stEl.textContent = `🚀 Đã gửi lệnh vẽ Avatar (${styleId} · ${variant}) sang Admin-PC Ming HQ! Khi xong sẽ tự đẩy vào Bách khoa qua Drive 5TB.`;
@@ -545,7 +546,11 @@
               const hit = qCmds.find((x) => x.cmd_id === cmdId);
               if (hit && hit.status === "completed" && hit.result) {
                 clearInterval(iv);
-                out.innerHTML = `<strong>🤖 Qwen4-35B (0% Spoiler ≤ Ch.${maxCh}):</strong><p style="margin:6px 0 0;white-space:pre-wrap;line-height:1.55">${esc(hit.result.answer || "")}</p>`;
+                const cits = Array.isArray(hit.result.citations) ? hit.result.citations : [];
+                const citHtml = cits.length
+                  ? `<div style="margin-top:8px;padding-top:6px;border-top:1px solid var(--border);font-size:12px"><strong>📖 Dẫn chứng ≤ Ch.${maxCh}:</strong>${cits.map((ct) => `<div class="muted">• [Ch.${Number(ct.chapter || 1)}] ${esc(ct.source || "")}: ${esc(ct.quote || "")}</div>`).join("")}</div>`
+                  : "";
+                out.innerHTML = `<strong>🤖 Qwen4-35B (0% Spoiler ≤ Ch.${maxCh}):</strong><p style="margin:6px 0 0;white-space:pre-wrap;line-height:1.55">${esc(hit.result.answer || "")}</p>${citHtml}`;
               } else if (hit && hit.status === "failed") {
                 clearInterval(iv);
                 out.innerHTML = `<span class="v48-pill is-bad">Lỗi: ${esc(hit.error || "")}</span>`;

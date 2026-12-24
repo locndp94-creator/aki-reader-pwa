@@ -6,6 +6,7 @@
   const CACHE_STATUS_KEY = "aki_v48_remote_status_cache";
   const CACHE_CATALOG_KEY = "aki_v48_remote_catalog_cache";
   const CACHE_QUEUE_KEY = "aki_v48_remote_queue_cache";
+  const CODEX_HASHES_KEY = "aki_v483_codex_hashes";
   const PAGE_SIZE = 30;
   const ONLINE_WINDOW_SEC = 65;
 
@@ -194,18 +195,42 @@
       try {
         const st = await this.downloadDriveJson("pc_status.json");
         if (st) {
+          const prevHashes = JSON.parse(localStorage.getItem(CODEX_HASHES_KEY) || "{}");
+          const nextHashes = (st.codex_hashes && typeof st.codex_hashes === "object") ? st.codex_hashes : {};
+          const activeBid = (app.getActiveBookId ? app.getActiveBookId() : app.activeBookId) || "";
+          const codexChanged = activeBid && nextHashes[activeBid] && nextHashes[activeBid] !== prevHashes[activeBid];
           this.statusDoc = st;
-          try { localStorage.setItem(CACHE_STATUS_KEY, JSON.stringify(st)); } catch (_) {}
+          try {
+            localStorage.setItem(CACHE_STATUS_KEY, JSON.stringify(st));
+            if (Object.keys(nextHashes).length) localStorage.setItem(CODEX_HASHES_KEY, JSON.stringify(nextHashes));
+          } catch (_) {}
+          if (codexChanged) {
+            this.forceReloadCodexBypassCache().catch(() => {});
+          }
         }
       } catch (e) {
         console.warn("v48 pc_status error:", e);
       }
 
       try {
+        const prevIdsDone = new Set(
+          ((this.queueDoc && this.queueDoc.commands) || [])
+            .filter((x) => x.status === "completed")
+            .map((x) => x.cmd_id)
+        );
         const q = await this.downloadDriveJson("command_queue.json");
         if (q) {
           this.queueDoc = q;
           try { localStorage.setItem(CACHE_QUEUE_KEY, JSON.stringify(q)); } catch (_) {}
+          const newlyDoneCodex = (q.commands || []).some(
+            (x) =>
+              x.status === "completed" &&
+              !prevIdsDone.has(x.cmd_id) &&
+              ["EDIT_CHARACTER_CODEX", "EDIT_WORLD_OR_PLOT", "GENERATE_CHARACTER_AVATAR", "ANALYZE_CODEX"].includes(x.type)
+          );
+          if (newlyDoneCodex) {
+            this.forceReloadCodexBypassCache().catch(() => {});
+          }
         }
       } catch (_) {}
 
@@ -515,6 +540,8 @@
                 cta = `<button type="button" class="btn btn-primary btn-sm" data-v48-dl-open-book="${esc(rc.ready_book_id || pay.book_id || "")}" data-v48-dl-open-ch="${firstCh}">⬇ Tải &amp; Mở ngay (Ch.${firstCh})</button>`;
               } else if (ok && rc.type === "IMPORT_PC_BOOK" && rc.ready_book_id) {
                 cta = `<button type="button" class="btn btn-primary btn-sm" data-v48-open-book="${esc(rc.ready_book_id)}">📖 Mở đọc ngay</button>`;
+              } else if (status === "interrupted_resumable") {
+                cta = `<button type="button" class="btn btn-accent btn-sm" data-v48-resume-cmd="${esc(rc.cmd_id || "")}">▶ Chạy tiếp (từ Stage Checkpoint)</button>`;
               }
               return `
               <div class="v48-hist-row">
@@ -528,6 +555,47 @@
             })
             .join("");
         }
+      }
+    },
+
+    async forceReloadCodexBypassCache() {
+      const app = window.AkiPWA;
+      if (!app) return;
+      try {
+        const cache = await caches.open("aki-akichap-offline-v1");
+        const keys = await cache.keys();
+        for (const req of keys) {
+          if (req.url.includes("codex_bundle")) await cache.delete(req);
+        }
+      } catch (_) {}
+      if (typeof app.loadPwaCodex === "function") {
+        await app.loadPwaCodex(true);
+        app.toast("🔄 Đã tự động cập nhật Bách khoa & Avatar mới nhất từ Admin-PC!");
+      }
+    },
+
+    async forceRefreshWebShellPreservingOpfs() {
+      const app = window.AkiPWA;
+      try {
+        if ("caches" in window) {
+          const names = await caches.keys();
+          await Promise.all(
+            names
+              .filter((k) => k.startsWith("aki-pwa-shell-"))
+              .map((k) => caches.delete(k))
+          );
+        }
+        if ("serviceWorker" in navigator) {
+          const regs = await navigator.serviceWorker.getRegistrations();
+          for (const reg of regs) {
+            await reg.update().catch(() => {});
+            await reg.unregister().catch(() => {});
+          }
+        }
+        app && app.toast("🔄 Đã xóa cache giao diện cũ (giữ nguyên 100% truyện OPFS) — đang tải lại…");
+        setTimeout(() => window.location.reload(), 650);
+      } catch (e) {
+        app && app.toast("Lỗi cập nhật shell: " + e.message);
       }
     },
 
@@ -577,13 +645,17 @@
         chapters: [chNum],
         style_id: styleId,
         max_panels: maxPanels,
+        panel_count: maxPanels,
         aspect_ratio: aspectRatio,
         voice_mode: voiceMode,
         enable_depth: document.getElementById("v48-opt-depth") ? document.getElementById("v48-opt-depth").checked : true,
+        include_depth: document.getElementById("v48-opt-depth") ? document.getElementById("v48-opt-depth").checked : true,
         enable_vlm_qc: document.getElementById("v48-opt-vlm") ? document.getElementById("v48-opt-vlm").checked : true,
         enable_inner_dsp: document.getElementById("v48-opt-inner-dsp") ? document.getElementById("v48-opt-inner-dsp").checked : true,
         use_taste_profile: document.getElementById("v48-opt-taste") ? document.getElementById("v48-opt-taste").checked : true,
+        apply_taste_profile: document.getElementById("v48-opt-taste") ? document.getElementById("v48-opt-taste").checked : true,
         full_chapter: document.getElementById("v48-opt-fullch") ? document.getElementById("v48-opt-fullch").checked : true,
+        full_text_render: document.getElementById("v48-opt-fullch") ? document.getElementById("v48-opt-fullch").checked : true,
       });
     },
 
@@ -650,7 +722,21 @@
         const openBtn = ev.target.closest("[data-v48-open-book]");
         if (openBtn) {
           this.openCompletedBook(openBtn.getAttribute("data-v48-open-book"), 0);
+          return;
         }
+        const resBtn = ev.target.closest("[data-v48-resume-cmd]");
+        if (resBtn) {
+          const oldId = resBtn.getAttribute("data-v48-resume-cmd");
+          const qCmds = (this.queueDoc && this.queueDoc.commands) || [];
+          const hit = qCmds.find((x) => x.cmd_id === oldId);
+          if (hit && hit.type) {
+            this.enqueueCommand(hit.type, Object.assign({}, hit.payload || {}, { resumed_from_cmd_id: oldId }));
+          }
+        }
+      });
+
+      document.getElementById("btn-v483-force-shell-refresh")?.addEventListener("click", () => {
+        this.forceRefreshWebShellPreservingOpfs();
       });
 
       document.getElementById("v48-rem-history")?.addEventListener("click", (ev) => {
@@ -665,7 +751,21 @@
         const openBtn = ev.target.closest("[data-v48-open-book]");
         if (openBtn) {
           this.openCompletedBook(openBtn.getAttribute("data-v48-open-book"), 0);
+          return;
         }
+        const resBtn = ev.target.closest("[data-v48-resume-cmd]");
+        if (resBtn) {
+          const oldId = resBtn.getAttribute("data-v48-resume-cmd");
+          const qCmds = (this.queueDoc && this.queueDoc.commands) || [];
+          const hit = qCmds.find((x) => x.cmd_id === oldId);
+          if (hit && hit.type) {
+            this.enqueueCommand(hit.type, Object.assign({}, hit.payload || {}, { resumed_from_cmd_id: oldId }));
+          }
+        }
+      });
+
+      document.getElementById("btn-v483-force-shell-refresh")?.addEventListener("click", () => {
+        this.forceRefreshWebShellPreservingOpfs();
       });
 
       document.getElementById("v48-rem-ch-start")?.addEventListener("input", () => this.validateChapterRange());
@@ -692,13 +792,17 @@
           chapters: chs,
           style_id: styleId,
           max_panels: maxPanels,
+          panel_count: maxPanels,
           aspect_ratio: aspectRatio,
           voice_mode: voiceMode,
           enable_depth: document.getElementById("v48-opt-depth") ? document.getElementById("v48-opt-depth").checked : true,
+          include_depth: document.getElementById("v48-opt-depth") ? document.getElementById("v48-opt-depth").checked : true,
           enable_vlm_qc: document.getElementById("v48-opt-vlm") ? document.getElementById("v48-opt-vlm").checked : true,
           enable_inner_dsp: document.getElementById("v48-opt-inner-dsp") ? document.getElementById("v48-opt-inner-dsp").checked : true,
           use_taste_profile: document.getElementById("v48-opt-taste") ? document.getElementById("v48-opt-taste").checked : true,
+          apply_taste_profile: document.getElementById("v48-opt-taste") ? document.getElementById("v48-opt-taste").checked : true,
           full_chapter: document.getElementById("v48-opt-fullch") ? document.getElementById("v48-opt-fullch").checked : true,
+          full_text_render: document.getElementById("v48-opt-fullch") ? document.getElementById("v48-opt-fullch").checked : true,
         });
       });
 
