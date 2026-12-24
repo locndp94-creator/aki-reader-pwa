@@ -2356,8 +2356,9 @@
       const doc = this._codexBundle;
       if (!doc) return;
       const bid = doc.book_id || this.getActiveBookId();
-      const maxCh = this.getCodexMaxChapter(bid);
-      const totalCh = Math.max(Number(doc.total_chapters_known || 1), maxCh);
+      const rawMax = this.getCodexMaxChapter(bid);
+      const totalCh = Math.max(1, Number(doc.total_chapters_known || 1));
+      const maxCh = Math.min(totalCh, Math.max(1, rawMax));
       const savedP = this.progressDoc.books && this.progressDoc.books[bid];
       const activeLimit = Number(this.activeReadChapterNum || 0) || Number(savedP && savedP.read_chapter || 0) || 1;
       const capMax = this._codexSpoilerOptIn ? totalCh : Math.max(1, activeLimit);
