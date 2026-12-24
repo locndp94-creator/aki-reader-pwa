@@ -674,6 +674,7 @@
       });
       if (tab === "cloud") this.refreshOfflineList();
       if (tab === "codex") this.loadPwaCodex();
+      if (tab === "audition") this.loadVoiceAuditionArena();
       if (tab === "read" && !this.activeReadChapterNum && this.activeBookId) {
         const saved = this.progressDoc.books && this.progressDoc.books[this.activeBookId];
         const ch = (saved && (saved.read_chapter || saved.chapter_number)) || 1;
@@ -691,6 +692,34 @@
     bindUI() {
       document.querySelectorAll("[data-tab]").forEach((b) => {
         b.addEventListener("click", () => this.switchTab(b.getAttribute("data-tab")));
+      });
+      document.getElementById("btn-open-audition-arena")?.addEventListener("click", () => this.switchTab("audition"));
+      document.getElementById("btn-pwa-open-audition-from-listen")?.addEventListener("click", () => this.switchTab("audition"));
+      document.getElementById("btn-pwa-audition-reload")?.addEventListener("click", () => this.loadVoiceAuditionArena(true));
+      ["pwa-aud-search", "pwa-aud-tier", "pwa-aud-gender", "pwa-aud-accent"].forEach((id) => {
+        const el = document.getElementById(id);
+        if (el) el.addEventListener(id === "pwa-aud-search" ? "input" : "change", () => this.renderVoiceAuditionArena());
+      });
+      document.getElementById("btn-opfs-prune-old")?.addEventListener("click", () => this.pruneCompletedOpfsChapters(3));
+      document.getElementById("btn-pwa-toc-jump")?.addEventListener("click", async () => {
+        const n = parseInt(document.getElementById("pwa-toc-jump-num")?.value || "0", 10);
+        if (n > 0) {
+          document.getElementById("pwa-read-drawer-backdrop").hidden = true;
+          document.getElementById("pwa-read-drawer").hidden = true;
+          await this.openReadChapter(this.getActiveBookId(), n);
+        }
+      });
+      document.getElementById("pwa-toc-jump-num")?.addEventListener("keydown", (e) => {
+        if (e.key === "Enter") document.getElementById("btn-pwa-toc-jump")?.click();
+      });
+      document.getElementById("btn-pwa-toc-active")?.addEventListener("click", () => {
+        const list = document.getElementById("pwa-drawer-toc-list");
+        const act = list && list.querySelector(".pwa-toc-item.is-active");
+        if (act) {
+          const det = act.closest("details");
+          if (det) det.open = true;
+          act.scrollIntoView({ behavior: "smooth", block: "center" });
+        }
       });
       document.getElementById("pwa-net-pill")?.addEventListener("click", () => {
         if (!this.accessToken) this.connectGoogleDrive();
@@ -1140,7 +1169,7 @@
         if (dur > 0) {
           seek.value = String((cur / dur) * 100);
           document.getElementById("pwa-dur").textContent = fmtTime(dur);
-          if (this.autoNext && dur - cur <= 20 && dur - cur > 2) {
+          if (this.autoNext && dur - cur <= 25 && dur - cur > 1.5) {
             this.maybePreloadNextChapter();
           }
         }
@@ -1369,23 +1398,12 @@
       }
 
       list.innerHTML = "";
-      let shown = 0;
-      for (const e of entries) {
-        const label = nfc(`Ch.${e.chapter_number} · ${e.title || ""}`);
-        if (q && !label.toLowerCase().includes(q)) continue;
-        if (shown >= 250 && !q) {
-          const more = document.createElement("div");
-          more.className = "muted";
-          more.style.padding = "8px";
-          more.textContent = `Hiển thị 250/${entries.length} chương — nhập số chương vào ô tìm kiếm phía trên để nhảy nhanh (vd: 50, 1200, 2495).`;
-          list.appendChild(more);
-          break;
-        }
+      const makeTocBtn = (e) => {
         const btn = document.createElement("button");
         btn.type = "button";
         btn.className = "pwa-toc-item" + (Number(e.chapter_number) === Number(this.activeReadChapterNum) ? " is-active" : "");
         const left = document.createElement("span");
-        left.textContent = label;
+        left.textContent = nfc(`Ch.${e.chapter_number} · ${e.title || ""}`);
         const right = document.createElement("span");
         right.textContent = mediaChs.has(Number(e.chapter_number)) ? "🎧🎬" : "📖";
         btn.append(left, right);
@@ -1394,8 +1412,49 @@
           document.getElementById("pwa-read-drawer").hidden = true;
           await this.openReadChapter(bid, Number(e.chapter_number));
         });
-        list.appendChild(btn);
-        shown++;
+        return btn;
+      };
+
+      // V45.0: Accordion grouped by Volume (100 ch / Quyển) for instant 2,898-ch rendering on iPhone!
+      if (q || entries.length <= 100) {
+        let shown = 0;
+        for (const e of entries) {
+          const label = nfc(`Ch.${e.chapter_number} · ${e.title || ""}`);
+          if (q && !label.toLowerCase().includes(q)) continue;
+          list.appendChild(makeTocBtn(e));
+          shown++;
+          if (shown >= 250) break;
+        }
+        return;
+      }
+
+      const VOL_SZ = 100;
+      const curCh = Number(this.activeReadChapterNum || 1);
+      for (let i = 0; i < entries.length; i += VOL_SZ) {
+        const slice = entries.slice(i, i + VOL_SZ);
+        const vNum = Math.floor(i / VOL_SZ) + 1;
+        const firstN = slice[0].chapter_number;
+        const lastN = slice[slice.length - 1].chapter_number;
+        const hasCur = slice.some((e) => Number(e.chapter_number) === curCh);
+        const det = document.createElement("details");
+        det.className = "pwa-toc-vol";
+        if (hasCur || (vNum === 1 && curCh <= 1)) det.open = true;
+        const sum = document.createElement("summary");
+        sum.textContent = `📚 Quyển ${vNum} · Ch.${firstN}–${lastN} (${slice.length} chương)` + (hasCur ? " 📍" : "");
+        det.appendChild(sum);
+        const body = document.createElement("div");
+        body.className = "pwa-toc-vol-body";
+        const fill = () => {
+          if (body.dataset.filled) return;
+          body.dataset.filled = "1";
+          const frag = document.createDocumentFragment();
+          slice.forEach((e) => frag.appendChild(makeTocBtn(e)));
+          body.appendChild(frag);
+        };
+        if (det.open) fill();
+        det.addEventListener("toggle", () => { if (det.open) fill(); });
+        det.appendChild(body);
+        list.appendChild(det);
       }
     },
 
@@ -1630,6 +1689,32 @@
       const idx = b.chapters.findIndex((c) => Number(c.chapter_number) === curNum);
       const target = idx >= 0 ? b.chapters[idx + delta] : null;
       if (!target) return;
+      // V45.0 Pre-buffered Blob URL Queue: swap audio.src in-place on SAME unlocked <audio> for iOS background playback!
+      const pre = this._prebufferedNext;
+      if (delta === 1 && pre && pre.bookId === b.book_id && Number(pre.chNum) === Number(target.chapter_number) && pre.unpacked) {
+        this._prebufferedNext = null;
+        this._preloadedKey = "";
+        const oldUnpacked = this.activeUnpacked;
+        this.activeUnpacked = pre.unpacked;
+        this._lastCacheKey = pre.cacheKey;
+        this.activeBookId = b.book_id;
+        this.activeBookTitle = b.title;
+        this.activeReadChapterNum = Number(target.chapter_number);
+        this.activeChapterMeta = { book_id: b.book_id, book_title: b.title, chapter: target };
+        this.renderUnpackedChapter(pre.unpacked);
+        if (oldUnpacked) { try { oldUnpacked.revokeAll(); } catch (_) {} }
+        if (autoPlay) {
+          const audio = document.getElementById("pwa-audio");
+          if (audio) {
+            audio.playbackRate = this.playbackRate;
+            audio.play().catch(() => {
+              this.toast("iOS tạm khóa tự phát nền — bấm ▶ trên màn hình khóa để tiếp tục.");
+            });
+          }
+        }
+        this.toast(`⏭ Chuyển mượt sang Ch.${target.chapter_number} (Pre-buffered)!`);
+        return;
+      }
       this.toast(`⏭ Chuyển sang Ch.${target.chapter_number}…`);
       await this.openAkiChap(b, target, "listen");
       if (autoPlay) {
@@ -2042,15 +2127,18 @@
     async fetchAkiChapResponse(book, ch) {
       const cacheKey = `./_offline/${book.book_id}/ch_${ch.chapter_number}.akichap`;
       const expectedSha = String(ch.sha256 || "");
-      // V43.0: OPFS version check with pack_sha256 invalidates stale repacked archives automatically!
-      const opfsHit = await window.AkiZipReader.openFromOpfs(cacheKey, expectedSha);
+      // V45.0 Offline-First: check OPFS with sha256 first; if offline/unauthenticated, accept existing OPFS copy with ZERO login popup / ZERO 403!
+      let opfsHit = await window.AkiZipReader.openFromOpfs(cacheKey, expectedSha);
+      if (!opfsHit && !this.hasValidDriveToken()) {
+        opfsHit = await window.AkiZipReader.openFromOpfs(cacheKey, "");
+      }
       if (opfsHit) {
         this.updateNetPill("✈ Offline (OPFS)", false);
         return { unpacked: opfsHit, fromCache: true, cacheKey };
       }
       const cache = await caches.open(AKICHAP_CACHE);
       const cached = await cache.match(cacheKey);
-      if (cached && !expectedSha) {
+      if (cached && (!expectedSha || !this.hasValidDriveToken())) {
         const unpacked = await window.AkiZipReader.unpackAkiChapStream(cached, cacheKey, expectedSha);
         return { unpacked, fromCache: true, cacheKey };
       }
@@ -2161,6 +2249,7 @@
       const rows = useRaw ? timings.map((lt, i) => ({
         speaker: nfc(lt.speaker || ""),
         voice_name: nfc(lt.voice_name || (lt.speaker ? "VieNeu" : "Piper Ngọc Ngạn")),
+        speaker_color: lt.speaker_color || "",
         text: nfc(lt.text || ""),
         start_sec: Number(lt.start_sec || 0),
         end_sec: Number(lt.end_sec || 0),
@@ -2186,7 +2275,8 @@
         m.className = "k-meta";
         m.innerHTML = `<span></span><span></span>`;
         if (lt.speaker) {
-          m.children[0].className = "k-spk-char";
+          m.children[0].className = lt.speaker_color ? "pwa-spk-pill" : "k-spk-char";
+          if (lt.speaker_color) m.children[0].style.background = lt.speaker_color;
           m.children[0].textContent = `🎭 ${lt.speaker} · ${lt.voice_name}`;
         } else {
           m.children[0].className = "k-spk-narr";
@@ -2384,9 +2474,14 @@
       if (!box || !sum) return;
       const opfsList = await window.AkiZipReader.listOpfsChapters();
       let totalBytes = 0;
+      let szMedia = 0, szBooks = 0, szCodex = 0, szAudition = 0;
       box.innerHTML = "";
       for (const item of opfsList) {
         totalBytes += item.bytes;
+        if (item.key.startsWith("book_")) szBooks += item.bytes;
+        else if (item.key.includes("codex")) szCodex += item.bytes;
+        else if (item.key.includes("audition")) szAudition += item.bytes;
+        else szMedia += item.bytes;
         const row = document.createElement("div");
         row.className = "cached-row";
         const span = document.createElement("span");
@@ -2415,6 +2510,29 @@
         row.append(span, btnDel);
         box.appendChild(row);
       }
+      // Measure CacheStorage bytes for Codex & Voice Audition too
+      try {
+        const cache = await caches.open(AKICHAP_CACHE);
+        const keys = await cache.keys();
+        for (const req of keys) {
+          const u = req.url || "";
+          const r = await cache.match(req);
+          if (!r) continue;
+          const b = (await r.clone().blob()).size;
+          if (u.includes("codex")) szCodex += b;
+          else if (u.includes("audition")) szAudition += b;
+        }
+      } catch (_) {}
+      const fmtMb = (b) => b < 1024 * 1024 ? `${(b / 1024).toFixed(0)} KB` : `${(b / (1024 * 1024)).toFixed(1)} MB`;
+      const elM = document.getElementById("opfs-sz-media");
+      const elB = document.getElementById("opfs-sz-books");
+      const elC = document.getElementById("opfs-sz-codex");
+      const elA = document.getElementById("opfs-sz-audition");
+      if (elM) elM.textContent = fmtMb(szMedia);
+      if (elB) elB.textContent = fmtMb(szBooks);
+      if (elC) elC.textContent = fmtMb(szCodex);
+      if (elA) elA.textContent = fmtMb(szAudition);
+
       let quotaNote = "";
       try {
         if (navigator.storage && navigator.storage.estimate) {
@@ -2424,6 +2542,34 @@
       } catch (_) {}
       const pTag = this._persistGranted ? " · Persistent: Bật" : " · Persistent: Best-effort";
       sum.textContent = `Đang lưu offline: ${opfsList.length} mục OPFS · ${(totalBytes / (1024 * 1024)).toFixed(1)} MB${quotaNote}${pTag}`;
+    },
+
+    async pruneCompletedOpfsChapters(keepRecent) {
+      const keepN = Math.max(1, Number(keepRecent || 3));
+      const opfsList = await window.AkiZipReader.listOpfsChapters();
+      const mediaItems = opfsList.filter((it) => /ch_(\d+)/i.test(it.key));
+      if (mediaItems.length <= keepN) {
+        this.toast(`Chỉ có ${mediaItems.length} chương media OPFS — không cần dọn.`);
+        return;
+      }
+      // Keep the highest/most recent N chapters + currently active chapter
+      const activeKey = this._lastCacheKey ? window.AkiZipReader.sanitizeKey(this._lastCacheKey) : "";
+      mediaItems.sort((a, b) => {
+        const na = parseInt((a.key.match(/ch_(\d+)/i) || [0, 0])[1], 10);
+        const nb = parseInt((b.key.match(/ch_(\d+)/i) || [0, 0])[1], 10);
+        return nb - na;
+      });
+      let removed = 0;
+      let freedBytes = 0;
+      for (let i = keepN; i < mediaItems.length; i++) {
+        if (activeKey && mediaItems[i].key === activeKey) continue;
+        await window.AkiZipReader.deleteOpfsChapter(mediaItems[i].key);
+        removed++;
+        freedBytes += mediaItems[i].bytes;
+      }
+      this.toast(`🧹 Đã dọn ${removed} chương cũ (giải phóng ${(freedBytes / (1024 * 1024)).toFixed(1)} MB, giữ ${keepN} chương gần nhất)!`);
+      await this.refreshOfflineList();
+      await this.renderLibraryCards();
     },
 
     async runCacheHealthCheck() {
@@ -2442,11 +2588,212 @@
       if (this._preloadedKey === key) return;
       this._preloadedKey = key;
       try {
-        const opfsHit = await window.AkiZipReader.openFromOpfs(key, String(nextCh.sha256 || ""));
-        if (opfsHit) { opfsHit.revokeAll(); return; }
-        const { unpacked } = await this.fetchAkiChapResponse(b, nextCh);
-        if (unpacked) unpacked.revokeAll();
+        let unpacked = await window.AkiZipReader.openFromOpfs(key, String(nextCh.sha256 || ""));
+        if (!unpacked && this.hasValidDriveToken()) {
+          const res = await this.fetchAkiChapResponse(b, nextCh);
+          unpacked = res && res.unpacked;
+        }
+        if (unpacked) {
+          if (this._prebufferedNext && this._prebufferedNext.unpacked) {
+            try { this._prebufferedNext.unpacked.revokeAll(); } catch (_) {}
+          }
+          this._prebufferedNext = { bookId: b.book_id, chNum: Number(nextCh.chapter_number), cacheKey: key, unpacked };
+        }
       } catch (_) {}
+    },
+
+    // ==================== V45.0 VOICE AUDITION ARENA (TOP 60-100 VOICE FORGE ON IPHONE & TABLET) ====================
+    async loadVoiceAuditionArena(forceRemote) {
+      const sumEl = document.getElementById("pwa-audition-summary");
+      const listEl = document.getElementById("pwa-audition-list");
+      if (!listEl) return;
+      const cache = await caches.open(AKICHAP_CACHE);
+      const cacheKey = "./_offline/voice_audition_manifest.json";
+      let manifest = null;
+
+      if (!forceRemote) {
+        try {
+          const hit = await cache.match(cacheKey);
+          if (hit) manifest = await hit.json();
+        } catch (_) {}
+      }
+
+      if (!manifest || forceRemote) {
+        if (this.hasValidDriveToken()) {
+          try {
+            if (sumEl) sumEl.textContent = "☁ Đang tải danh sách Phòng Tuyển Giọng từ Google Drive 5TB…";
+            const f = await this.findDriveFileByName("audition_manifest.json");
+            if (f && f.id) {
+              const resp = await this.driveFetch(`/drive/v3/files/${encodeURIComponent(f.id)}?alt=media`);
+              if (resp.ok) {
+                manifest = await resp.json();
+                await cache.put(cacheKey, new Response(JSON.stringify(manifest), { headers: { "Content-Type": "application/json" } }));
+              }
+            }
+          } catch (err) {
+            if (sumEl) sumEl.textContent = `⚠ Không tải được từ Drive (${err.message}) — dùng bản cache nếu có.`;
+          }
+        }
+      }
+
+      this._auditionManifest = manifest;
+      if (!manifest || !Array.isArray(manifest.voices) || !manifest.voices.length) {
+        if (sumEl) sumEl.textContent = this.hasValidDriveToken()
+          ? "Chưa thấy audition_manifest.json trên Drive — hãy chạy Sync-Drive-5TB.bat trên PC để đẩy gói Voice Audition."
+          : "Kết nối Google Drive 1 lần để nạp Top 60–100 giọng Voice Forge Tier S & A (chỉ ~4–6 MB, sau đó nghe offline mượt).";
+        listEl.innerHTML = `<div class="muted" style="padding:12px">Chưa có dữ liệu Phòng Tuyển Giọng trong máy.</div>`;
+        return;
+      }
+      if (sumEl) {
+        sumEl.textContent = `✓ Đã nạp ${manifest.voices.length} giọng Voice Forge Tier S & A (từ tổng ${manifest.total_scanned || 400}+ tệp) · Chấm điểm sẽ tự Sync V3 về PC!`;
+      }
+      this.renderVoiceAuditionArena();
+    },
+
+    renderVoiceAuditionArena() {
+      const listEl = document.getElementById("pwa-audition-list");
+      const m = this._auditionManifest;
+      if (!listEl || !m || !Array.isArray(m.voices)) return;
+      const q = (document.getElementById("pwa-aud-search")?.value || "").trim().toLowerCase();
+      const tier = document.getElementById("pwa-aud-tier")?.value || "all";
+      const gender = document.getElementById("pwa-aud-gender")?.value || "all";
+      const accent = document.getElementById("pwa-aud-accent")?.value || "all";
+
+      const filtered = m.voices.filter((v) => {
+        if (tier !== "all" && v.tier !== tier) return false;
+        if (gender !== "all" && v.gender !== gender) return false;
+        if (accent !== "all" && v.accent !== accent) return false;
+        if (q) {
+          const hay = `${v.display_name} ${v.review_note || ""} ${v.recommended_roles || ""} ${v.accent_label || ""}`.toLowerCase();
+          if (!hay.includes(q)) return false;
+        }
+        return true;
+      });
+
+      listEl.innerHTML = "";
+      if (!filtered.length) {
+        listEl.innerHTML = `<div class="muted" style="padding:12px">Không có giọng nào khớp bộ lọc.</div>`;
+        return;
+      }
+
+      const vRatings = (this.progressDoc && this.progressDoc.voice_ratings) || {};
+      filtered.slice(0, 100).forEach((v) => {
+        const cur = vRatings[v.group_id] || {};
+        const curScore = Number(cur.score || v.score_total || 8.0);
+        const card = document.createElement("div");
+        card.className = "pwa-aud-card" + (v.tier === "Tier S" ? " is-tier-s" : "");
+        const cerPct = v.clone_cer_vi != null ? `${Math.round(Number(v.clone_cer_vi) * 1000) / 10}%` : "—";
+        card.innerHTML = `
+          <div class="pwa-aud-head">
+            <div>
+              <strong>${nfc(v.display_name)}</strong>
+              <div class="muted" style="font-size:12px">${v.gender === "nu" ? "Nữ" : "Nam"} · ${nfc(v.accent_label || "Trung tính")} · ${nfc(v.recommended_roles || "Đa vai")}</div>
+            </div>
+            <span class="pwa-aud-badge ${v.tier === "Tier A" ? "tier-a" : ""}">${nfc(v.tier)} · ${Number(v.score_total || 0).toFixed(1)}/10</span>
+          </div>
+          <div class="pwa-aud-meta">
+            <span>SNR: ${v.snr_db || 0} dB</span>
+            <span>F0: ${v.pitch_f0_hz || 0} Hz</span>
+            <span>Clone CER: ${cerPct}</span>
+          </div>
+          <p class="pwa-aud-review">${nfc(v.review_note || "")}</p>
+          <div class="pwa-aud-btns">
+            ${v.ref_file_id || v.ref_m4a_name ? `<button type="button" class="btn btn-secondary btn-sm" data-aud-play="ref">▶ WAV gốc</button>` : ""}
+            ${v.clone_file_id || v.clone_m4a_name ? `<button type="button" class="btn btn-primary btn-sm" data-aud-play="clone">🎙 Bản Clone</button>` : ""}
+            <button type="button" class="btn btn-ghost btn-sm ${cur.is_top ? "is-active" : ""}" data-aud-top>${cur.is_top ? "★ Top" : "☆ Top"}</button>
+            <button type="button" class="btn btn-ghost btn-sm ${cur.is_hidden ? "is-active" : ""}" data-aud-bad>${cur.is_hidden ? "🚫 Đã loại" : "🚫 Loại"}</button>
+          </div>
+          <div class="pwa-aud-rate-row">
+            <strong class="aud-score-lbl">${curScore.toFixed(1)} / 10</strong>
+            <input type="range" min="1" max="10" step="0.5" value="${curScore.toFixed(1)}" aria-label="Chấm điểm giọng">
+            <button type="button" class="btn btn-accent btn-sm" data-aud-save>✓ Lưu Sync V3</button>
+          </div>
+        `;
+        const slider = card.querySelector('input[type="range"]');
+        const lbl = card.querySelector(".aud-score-lbl");
+        slider.addEventListener("input", () => { lbl.textContent = `${Number(slider.value).toFixed(1)} / 10`; });
+
+        const btnTop = card.querySelector("[data-aud-top]");
+        const btnBad = card.querySelector("[data-aud-bad]");
+        let stTop = Boolean(cur.is_top);
+        let stBad = Boolean(cur.is_hidden);
+        btnTop.addEventListener("click", () => {
+          stTop = !stTop;
+          if (stTop) stBad = false;
+          btnTop.classList.toggle("is-active", stTop); btnTop.textContent = stTop ? "★ Top" : "☆ Top";
+          btnBad.classList.toggle("is-active", stBad); btnBad.textContent = stBad ? "🚫 Đã loại" : "🚫 Loại";
+        });
+        btnBad.addEventListener("click", () => {
+          stBad = !stBad;
+          if (stBad) stTop = false;
+          btnBad.classList.toggle("is-active", stBad); btnBad.textContent = stBad ? "🚫 Đã loại" : "🚫 Loại";
+          btnTop.classList.toggle("is-active", stTop); btnTop.textContent = stTop ? "★ Top" : "☆ Top";
+        });
+
+        card.querySelector("[data-aud-save]").addEventListener("click", () => {
+          const scoreVal = Number(slider.value);
+          this.progressDoc.voice_ratings = this.progressDoc.voice_ratings || {};
+          this.progressDoc.voice_ratings[v.group_id] = {
+            voice_id: v.group_id,
+            display_name: nfc(v.display_name),
+            score: scoreVal,
+            is_top: stTop,
+            is_hidden: stBad,
+            tags: stTop ? ["top_audition"] : (stBad ? ["rejected_audition"] : []),
+            note: `Tuyển giọng PWA (${v.tier})`,
+            device_name: this.cfg.deviceName || detectDefaultDeviceName(),
+            updated_at: new Date().toISOString()
+          };
+          this.saveProgressLocal();
+          this.syncProgress("voice_audition_rating");
+          this.toast(`✓ Đã lưu đánh giá "${nfc(v.display_name)}": ${scoreVal.toFixed(1)}/10 · Sync V3!`);
+        });
+
+        card.querySelectorAll("[data-aud-play]").forEach((pBtn) => {
+          pBtn.addEventListener("click", () => this.playAuditionClip(v, pBtn.dataset.audPlay));
+        });
+
+        listEl.appendChild(card);
+      });
+    },
+
+    async playAuditionClip(v, kind) {
+      const audioEl = document.getElementById("pwa-audition-audio");
+      if (!audioEl) return;
+      const fname = kind === "clone" ? v.clone_m4a_name : v.ref_m4a_name;
+      const fid = kind === "clone" ? v.clone_file_id : v.ref_file_id;
+      const directUrl = kind === "clone" ? v.clone_url : v.ref_url;
+      if (!fname && !fid && !directUrl) {
+        this.toast("Giọng này chưa có tệp nghe thử .m4a.");
+        return;
+      }
+      const cache = await caches.open(AKICHAP_CACHE);
+      const cacheKey = `./_offline/audition/${encodeURIComponent(fname || fid)}`;
+      try {
+        let resp = await cache.match(cacheKey);
+        if (!resp) {
+          const url = directUrl || (fid ? `${this.cfg.apiBase}/drive/v3/files/${encodeURIComponent(fid)}?alt=media` : "");
+          if (!url) { this.toast("Cần đồng bộ Drive để lấy file mẫu."); return; }
+          if (url.startsWith("https://www.googleapis.com") && !this.hasValidDriveToken()) {
+            this.toast("🔒 Bấm Kết nối Google Drive để tải mẫu nghe thử lần đầu (sau đó phát offline).");
+            this.connectGoogleDrive();
+            return;
+          }
+          const headers = this.accessToken ? { Authorization: "Bearer " + this.accessToken } : {};
+          const netResp = await fetch(url, { headers });
+          if (!netResp.ok) throw new Error(await this.formatDriveHttpError(netResp, "Tải mẫu giọng"));
+          await cache.put(cacheKey, netResp.clone());
+          resp = netResp;
+        }
+        const blob = await resp.blob();
+        if (this._auditionBlobUrl) { try { URL.revokeObjectURL(this._auditionBlobUrl); } catch (_) {} }
+        this._auditionBlobUrl = URL.createObjectURL(blob);
+        audioEl.src = this._auditionBlobUrl;
+        await audioEl.play();
+        this.toast(`▶ ${kind === "clone" ? "Bản Clone" : "WAV gốc"}: ${nfc(v.display_name)}`);
+      } catch (err) {
+        this.toast(`Lỗi phát mẫu giọng: ${err.message}`);
+      }
     },
 
     // V43.0 iOS WebKit Safe Audio:

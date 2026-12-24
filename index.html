@@ -7,7 +7,7 @@
   <meta name="theme-color" content="#0c1017">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
-  <title>AKI Reader Cloud · V44.5 POLISHED</title>
+  <title>AKI Reader Cloud · V45.0 MASTER</title>
   <link rel="manifest" href="./manifest.webmanifest">
   <link rel="icon" href="./icon.svg" type="image/svg+xml">
   <link rel="apple-touch-icon" href="./icon-192.png">
@@ -19,7 +19,7 @@
     <header class="pwa-topbar">
       <div class="pwa-brand">
         <span class="brand-mark">AKI</span>
-        <span class="brand-text">Cloud PWA <small>V44.5</small></span>
+        <span class="brand-text">Cloud PWA <small>V45.0</small></span>
         <span class="net-pill" id="pwa-net-pill">Sẵn sàng</span>
       </div>
       <nav class="pwa-nav" aria-label="Điều hướng Cloud PWA">
@@ -28,6 +28,7 @@
         <button type="button" class="nav-tab" data-tab="listen">Nghe</button>
         <button type="button" class="nav-tab" data-tab="cinema">Cinema</button>
         <button type="button" class="nav-tab" data-tab="codex">Bách khoa</button>
+        <button type="button" class="nav-tab" data-tab="audition">🎙 Tuyển giọng</button>
         <button type="button" class="nav-tab" data-tab="cloud">Drive &amp; Offline</button>
       </nav>
       <div class="pwa-actions">
@@ -60,6 +61,7 @@
               <button type="button" class="btn btn-primary" id="btn-connect-drive">☁ Kết nối Google Drive</button>
               <button type="button" class="btn btn-secondary" id="btn-refresh-library">↻ Nạp thư viện</button>
               <button type="button" class="btn btn-accent" id="btn-download-fullbook">📚 Tải toàn bộ sách chữ</button>
+              <button type="button" class="btn btn-accent" id="btn-open-audition-arena">🎙 Phòng Tuyển Giọng Voice Forge</button>
               <button type="button" class="btn btn-ghost" id="btn-open-local-akichap">📂 Mở tệp .akichap</button>
               <input type="file" id="input-local-akichap" accept=".akichap,.zip,.akibook" hidden>
             </div>
@@ -186,9 +188,12 @@
             <div class="pwa-vr-card" id="pwa-voice-rate-card" aria-label="Chấm điểm & đánh giá giọng đọc">
               <div class="pwa-vr-head">
                 <strong>🎙 Đánh giá giọng đang nghe</strong>
-                <select id="pwa-vr-target" class="pwa-select pwa-vr-select" aria-label="Chọn giọng cần đánh giá">
-                  <option value="piper:luong-ngoc-ngan">Piper Ngọc Ngạn (Dẫn chuyện)</option>
-                </select>
+                <div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap">
+                  <select id="pwa-vr-target" class="pwa-select pwa-vr-select" aria-label="Chọn giọng cần đánh giá">
+                    <option value="piper:luong-ngoc-ngan">Piper Ngọc Ngạn (Dẫn chuyện)</option>
+                  </select>
+                  <button type="button" class="btn btn-ghost btn-sm" id="btn-pwa-open-audition-from-listen" title="Mở Phòng Tuyển Giọng Voice Forge">🎙 Tuyển giọng →</button>
+                </div>
               </div>
               <div class="pwa-vr-score-row">
                 <span class="pwa-vr-score-badge" id="pwa-vr-score-label">8.0 / 10</span>
@@ -296,6 +301,41 @@
         </div>
       </section>
 
+      <!-- 5B. VOICE AUDITION ARENA (V45.0 — TOP 60-100 VOICE FORGE TIER S/A ON IPHONE & TABLET) -->
+      <section class="pwa-view" id="pwa-view-audition" data-view="audition" hidden>
+        <div class="container">
+          <div class="settings-card">
+            <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap">
+              <h3>🎙 Phòng Tuyển &amp; Chấm Giọng Voice Forge (Tier S &amp; A)</h3>
+              <button type="button" class="btn btn-secondary btn-sm" id="btn-pwa-audition-reload">↻ Nạp từ Drive</button>
+            </div>
+            <p class="muted" id="pwa-audition-summary">Lướt nghe so sánh WAV gốc ↔ Bản Clone VieNeu, xem review Qwen4-35B, chấm 1–10 &amp; gắn ★ Top để Sync V3 về PC.</p>
+            <div class="pwa-audition-filters">
+              <input type="search" id="pwa-aud-search" class="pwa-input" placeholder="Tìm tên giọng, vai, review…">
+              <select id="pwa-aud-tier" class="pwa-select" aria-label="Lọc hạng giọng">
+                <option value="all">Tất cả Tier S &amp; A</option>
+                <option value="Tier S">🏆 Tier S</option>
+                <option value="Tier A">✨ Tier A</option>
+              </select>
+              <select id="pwa-aud-gender" class="pwa-select" aria-label="Lọc giới tính">
+                <option value="all">Nam &amp; Nữ</option>
+                <option value="nam">Nam</option>
+                <option value="nu">Nữ</option>
+              </select>
+              <select id="pwa-aud-accent" class="pwa-select" aria-label="Lọc vùng miền">
+                <option value="all">Mọi vùng miền</option>
+                <option value="bac">Miền Bắc</option>
+                <option value="trung">Miền Trung</option>
+                <option value="nam">Miền Nam</option>
+                <option value="trung_tinh">Trung tính</option>
+              </select>
+            </div>
+            <audio id="pwa-audition-audio" preload="none" playsinline></audio>
+          </div>
+          <div id="pwa-audition-list" class="pwa-audition-list"></div>
+        </div>
+      </section>
+
       <!-- 6. DRIVE & OFFLINE SETTINGS -->
       <section class="pwa-view" id="pwa-view-cloud" data-view="cloud" hidden>
         <div class="container">
@@ -314,11 +354,18 @@
           </div>
 
           <div class="settings-card">
-            <h3>Kho chương đã lưu Offline (fflate + OPFS · iOS WebKit Guard)</h3>
+            <h3>Kho chương đã lưu Offline (fflate + OPFS · 4 Nhóm · Offline-First)</h3>
             <p class="muted" id="offline-storage-summary">Đang kiểm tra bộ nhớ offline…</p>
-            <p class="muted" id="ios-cache-guard-note">💡 V40.0 dùng streaming fflate (MIT) + OPFS giúp giảm đỉnh RAM tab iPhone/Android; hãy cài PWA ra Màn hình chính để bền vững trên iOS WebKit.</p>
+            <div class="pwa-opfs-4grid" id="pwa-opfs-4grid">
+              <div class="opfs-tile"><span>🎬 Media (.akichap)</span><strong id="opfs-sz-media">0 MB</strong></div>
+              <div class="opfs-tile"><span>📖 Sách chữ (.akibook)</span><strong id="opfs-sz-books">0 MB</strong></div>
+              <div class="opfs-tile"><span>🧭 Bách khoa</span><strong id="opfs-sz-codex">0 MB</strong></div>
+              <div class="opfs-tile"><span>🎙 Voice Audition</span><strong id="opfs-sz-audition">0 MB</strong></div>
+            </div>
+            <p class="muted" id="ios-cache-guard-note">💡 Offline-First: mở chương OPFS / sách chữ / Bách khoa đã lưu hoàn toàn không cần đăng nhập Google Drive (0 popup, 0 HTTP 403).</p>
             <div class="hero-btns">
               <button type="button" class="btn btn-secondary btn-sm" id="btn-cache-health">🩺 Kiểm tra Cache Health</button>
+              <button type="button" class="btn btn-accent btn-sm" id="btn-opfs-prune-old">🧹 Dọn chương đã nghe xong (giữ 3 gần nhất)</button>
             </div>
             <div id="offline-cached-list" class="cached-list"></div>
           </div>
@@ -348,7 +395,12 @@
       <button type="button" class="btn btn-secondary btn-sm" data-pwa-drawer-tab="highlights">🖍 Dấu &amp; Highlight</button>
       <button type="button" class="btn btn-accent btn-sm" id="btn-pwa-export-md">⬇ Xuất .md</button>
     </div>
-    <input type="search" id="pwa-toc-filter" class="pwa-input" placeholder="Tìm số chương hoặc tiêu đề…">
+    <div class="pwa-toc-jump-row" id="pwa-toc-jump-row">
+      <input type="search" id="pwa-toc-filter" class="pwa-input" style="flex:1" placeholder="Tìm số chương hoặc tiêu đề…">
+      <input type="number" id="pwa-toc-jump-num" class="pwa-input" style="width:72px" min="1" placeholder="Ch.#" aria-label="Nhảy tới số chương">
+      <button type="button" class="btn btn-primary btn-sm" id="btn-pwa-toc-jump">Đi</button>
+      <button type="button" class="btn btn-ghost btn-sm" id="btn-pwa-toc-active" title="Về chương đang đọc">📍</button>
+    </div>
     <div id="pwa-drawer-toc-list" class="pwa-drawer-list"></div>
     <div id="pwa-drawer-hl-list" class="pwa-drawer-list" hidden></div>
   </aside>
