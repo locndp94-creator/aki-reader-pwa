@@ -1,5 +1,5 @@
-/* AKI Reader V48.1 REMOTE STUDIO PC-PARITY Cloud PWA Service Worker */
-const SHELL_CACHE = "aki-pwa-shell-v481-parity";
+/* AKI Reader V48.2 FULL PARITY & AI CHARACTER BIBLE STUDIO Cloud PWA Service Worker */
+const SHELL_CACHE = "aki-pwa-shell-v482-codex";
 const SHELL_ASSETS = [
   "./",
   "./index.html",
@@ -20,6 +20,7 @@ const SHELL_ASSETS = [
   "./v47_pwa.js",
   "./v48_studio_parity.js",
   "./v48_remote_pwa.js",
+  "./v48_codex_studio_pwa.js",
   "./styles_catalog_50.json",
   "./dict_compact.json",
   "./ambient/rain.m4a",
