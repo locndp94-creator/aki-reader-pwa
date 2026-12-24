@@ -127,16 +127,19 @@
       const card = document.getElementById("v48-selected-style-preview");
       if (!card) return;
       const st = this.getStyleById(this.selectedStyleId) || this.getStyleById("AUTO");
+      const titleClean = String(st.name_vi || "").startsWith(st.code) ? st.name_vi : `${st.code} · ${st.name_vi}`;
       card.innerHTML = `
-        <img class="v48-style-mini-thumb" src="${esc(st.thumb || "./style_thumbs/S01.webp")}" alt="${esc(st.name_vi)}">
-        <div style="flex:1;min-width:0">
-          <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap">
-            <strong style="font-size:13.5px">${esc(st.code)} · ${esc(st.name_vi)}</strong>
-            <span class="v48-pill is-ok">${Number(st.audit_score || 90)}đ</span>
+        <div style="display:flex;align-items:center;gap:10px;width:100%">
+          <img class="v48-style-mini-thumb" src="${esc(st.thumb || "./style_thumbs/S01.webp")}" alt="${esc(st.name_vi)}">
+          <div style="flex:1;min-width:0">
+            <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap">
+              <strong style="font-size:13.5px;line-height:1.3">${esc(titleClean)}</strong>
+              <span class="v48-pill is-ok">${Number(st.audit_score || 90)}đ</span>
+            </div>
+            <div class="muted" style="font-size:11.5px;margin-top:2px">${esc(st.category)} · ${(st.genres || []).slice(0, 3).map(esc).join(", ")}</div>
           </div>
-          <div class="muted" style="font-size:11.5px;margin-top:2px">${esc(st.category)} · ${(st.genres || []).slice(0, 3).map(esc).join(", ")}</div>
         </div>
-        <button type="button" class="btn btn-accent btn-sm" id="btn-v48-open-style-gallery">🎨 Chọn trong 50 Style</button>
+        <button type="button" class="btn btn-accent btn-sm full" id="btn-v48-open-style-gallery">🎨 Chọn trong 50 Phong Cách Hình Ảnh</button>
       `;
       document.getElementById("btn-v48-open-style-gallery")?.addEventListener("click", () => this.openGalleryModal());
     },
