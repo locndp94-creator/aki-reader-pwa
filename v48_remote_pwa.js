@@ -5,6 +5,7 @@
   const PIN_HASH_KEY = "aki_v48_remote_pin_sha256";
   const CACHE_STATUS_KEY = "aki_v48_remote_status_cache";
   const CACHE_CATALOG_KEY = "aki_v48_remote_catalog_cache";
+  const CACHE_QUEUE_KEY = "aki_v48_remote_queue_cache";
   const PAGE_SIZE = 30;
   const ONLINE_WINDOW_SEC = 65;
 
@@ -54,33 +55,37 @@
     const iso = statusDoc && statusDoc.pc_online_at;
     const ts = Date.parse(iso || "");
     if (!Number.isFinite(ts)) {
-      return { online: false, ageSec: Infinity, label: "⚫ Admin-PC Đang Tắt (chưa có tín hiệu)" };
+      return { online: false, ageSec: Infinity, shortLabel: "⚫ PC Tắt", label: "⚫ Admin-PC Đang Tắt (chưa có tín hiệu)" };
     }
     const ageSec = Math.max(0, (now - ts) / 1000);
     const online = ageSec <= ONLINE_WINDOW_SEC;
     if (online) {
-      const gpu = statusDoc.gpu || {};
-      const disk = statusDoc.disk_d || {};
-      const gpuTxt = gpu.free_gb != null ? `GPU trống ${gpu.free_gb} GB` : "GPU sẵn sàng";
-      const diskTxt = disk.free_gb != null ? `Ổ D: ${disk.free_gb} GB` : "";
+      const h = (statusDoc && statusDoc.health) || {};
+      const gpuGb = h.gpu_vram_free_mb != null ? (Number(h.gpu_vram_free_mb) / 1024).toFixed(1) : null;
+      const diskGb = h.disk_d_free_gb != null ? Number(h.disk_d_free_gb).toFixed(0) : null;
+      const gpuTxt = gpuGb ? `GPU trống ${gpuGb} GB` : "GPU sẵn sàng";
+      const diskTxt = diskGb ? `Ổ D: ${diskGb} GB` : "";
+      const pcName = (statusDoc && statusDoc.pc_name) || "Admin-PC";
       return {
         online: true,
         ageSec,
-        shortLabel: "🟢 Admin-PC Mở",
-        label: `🟢 Admin-PC Đang Mở · ${gpuTxt}${diskTxt ? " · " + diskTxt : ""}`,
+        shortLabel: `🟢 ${pcName} Mở`,
+        label: `🟢 ${pcName} Đang Mở · ${gpuTxt}${diskTxt ? " · " + diskTxt : ""}`,
       };
     }
+    const pcName = (statusDoc && statusDoc.pc_name) || "Admin-PC";
     return {
       online: false,
       ageSec,
       shortLabel: "⚫ PC Tắt",
-      label: `⚫ Admin-PC Đang Tắt (lần cuối ${fmtTimeHHMM(iso)})`,
+      label: `⚫ ${pcName} Đang Tắt (lần cuối ${fmtTimeHHMM(iso)})`,
     };
   }
 
   const V48RemotePWA = {
     statusDoc: null,
     catalogDoc: null,
+    queueDoc: null,
     page: 1,
     pollTimer: null,
     _remoteFolderId: "",
@@ -106,14 +111,9 @@
     },
 
     loadCached() {
-      try {
-        const s = localStorage.getItem(CACHE_STATUS_KEY);
-        if (s) this.statusDoc = JSON.parse(s);
-      } catch (_) {}
-      try {
-        const c = localStorage.getItem(CACHE_CATALOG_KEY);
-        if (c) this.catalogDoc = JSON.parse(c);
-      } catch (_) {}
+      try { const s = localStorage.getItem(CACHE_STATUS_KEY); if (s) this.statusDoc = JSON.parse(s); } catch (_) {}
+      try { const c = localStorage.getItem(CACHE_CATALOG_KEY); if (c) this.catalogDoc = JSON.parse(c); } catch (_) {}
+      try { const q = localStorage.getItem(CACHE_QUEUE_KEY); if (q) this.queueDoc = JSON.parse(q); } catch (_) {}
     },
 
     async ensureRemoteFolderId() {
@@ -201,6 +201,14 @@
         console.warn("v48 pc_status error:", e);
       }
 
+      try {
+        const q = await this.downloadDriveJson("command_queue.json");
+        if (q) {
+          this.queueDoc = q;
+          try { localStorage.setItem(CACHE_QUEUE_KEY, JSON.stringify(q)); } catch (_) {}
+        }
+      } catch (_) {}
+
       const needCat =
         forceCatalog ||
         !this.catalogDoc ||
@@ -244,17 +252,17 @@
         queue = await this.downloadDriveJson("command_queue.json");
       } catch (_) {}
       if (!queue || !Array.isArray(queue.commands)) {
-        queue = { schema: "aki.remote.command_queue.v1", updated_at: "", commands: [] };
+        queue = { schema: "aki.v48.command_queue.v1", updated_at: "", commands: [] };
       }
 
       const cmdId = `cmd_${Date.now()}_${Math.random().toString(16).slice(2, 8)}`;
       const cmd = {
-        command_id: cmdId,
-        command_type: commandType,
+        cmd_id: cmdId,
+        type: commandType,
         pin_sha256: pinHash,
-        client_device: (app.cfg && app.cfg.deviceName) || "Mobile-PWA",
+        requested_by_device: (app.cfg && app.cfg.deviceName) || "Mobile-PWA",
         created_at: new Date().toISOString(),
-        status: "queued",
+        status: "pending",
         payload: payload || {},
       };
       queue.commands.push(cmd);
@@ -264,17 +272,8 @@
       queue.updated_at = new Date().toISOString();
       await this.uploadDriveJson("command_queue.json", queue);
 
-      // Optimistic display in recent commands until PC heartbeat echoes back
-      if (!this.statusDoc) this.statusDoc = {};
-      if (!Array.isArray(this.statusDoc.recent_commands)) this.statusDoc.recent_commands = [];
-      this.statusDoc.recent_commands.unshift({
-        command_id: cmdId,
-        command_type: commandType,
-        status: "queued",
-        message: "Đã gửi lên Google Drive · Đang chờ Admin-PC nhận lệnh (≤ 15s)…",
-        updated_at: cmd.created_at,
-        client_device: cmd.client_device,
-      });
+      this.queueDoc = queue;
+      try { localStorage.setItem(CACHE_QUEUE_KEY, JSON.stringify(queue)); } catch (_) {}
       this.renderJobs();
       app.toast(`🚀 Đã gửi lệnh ${commandType} lên Admin-PC!`);
       this.startPolling();
@@ -307,10 +306,12 @@
       const meta = document.getElementById("v48-rem-status-meta");
       if (meta && this.statusDoc) {
         const st = this.statusDoc;
-        const host = st.pc_hostname || "Admin-PC";
+        const h = st.health || {};
+        const host = st.pc_name || "Admin-PC";
         const catCnt = Number(st.catalog_total_files || (this.catalogDoc && this.catalogDoc.total_files) || 0);
-        const lockSt = (st.gpu_lock && st.gpu_lock.busy) ? `🔒 GPU bận (${st.gpu_lock.owner || "job"})` : "🟢 GPU Rảnh";
-        meta.textContent = `${host} · ${lockSt} · Kho nguồn PC: ${catCnt} sách (.epub/.txt/.pdf) · Zero-Port Drive Mailbox`;
+        const lockSt = h.gpu_lock_holder && h.gpu_lock_holder !== "IDLE" ? `🔒 GPU bận (${h.gpu_lock_holder})` : "🟢 GPU Rảnh";
+        const ollamaSt = h.ollama_live ? "🟢 Qwen4-35B Live" : "⚪ Qwen4 nghỉ";
+        meta.textContent = `${host} · ${lockSt} · ${ollamaSt} · Kho nguồn PC: ${catCnt} sách (.epub/.txt/.pdf) · Zero-Port Drive Mailbox`;
       }
     },
 
@@ -358,7 +359,7 @@
       if (summaryEl) {
         summaryEl.textContent = items.length
           ? `Tìm thấy ${filtered.length} / ${items.length} sách trong D:\\AI\\Aki Reader\\Epub tổng hợp (Trang ${this.page}/${totalPages} · chỉ đọc metadata).`
-          : "Chưa nạp danh mục Kho EPUB trên PC. Kết nối Google Drive và bấm ↻ Cập nhật (hoặc mở App PC để tự đẩy danh mục).";
+          : "Chưa nạp danh mục Kho EPUB trên PC. Kết nối Google Drive và bấm ↻ Cập nhật PC.";
       }
 
       if (!slice.length) {
@@ -411,7 +412,7 @@
       if (!sel) return;
       const cur = sel.value;
       const byId = new Map();
-      const stBooks = (this.statusDoc && Array.isArray(this.statusDoc.books)) ? this.statusDoc.books : [];
+      const stBooks = (this.statusDoc && Array.isArray(this.statusDoc.pc_library_books)) ? this.statusDoc.pc_library_books : [];
       stBooks.forEach((b) => {
         if (b && b.book_id) byId.set(b.book_id, b.title || b.book_id);
       });
@@ -420,7 +421,7 @@
         if (b && b.book_id && !byId.has(b.book_id)) byId.set(b.book_id, b.title || b.book_id);
       });
       if (!byId.size) {
-        byId.set("xich-tam-tuan-thien", "Xích Tâm Tuần Thiên");
+        byId.set("21b54b0dc81a8978c29454a4078bd8b8ee6a02b18776d68228f3736d121d8c68", "Xích Tâm Tuần Thiên");
       }
       sel.innerHTML = Array.from(byId.entries())
         .map(([id, title]) => `<option value="${esc(id)}">${esc(title)}</option>`)
@@ -456,28 +457,29 @@
       const active = st.active_job;
 
       if (box) {
-        if (active && active.command_id) {
-          const pct = Math.max(0, Math.min(100, Number(active.progress_pct || 0)));
+        if (active && (active.cmd_id || active.type)) {
+          const pct = Math.max(0, Math.min(100, Number(active.percent || active.progress_pct || 0)));
           const stIdx = Number(active.stage_idx || 0);
           const stTot = Number(active.stage_total || 7);
           const elapsed = fmtDuration(active.elapsed_sec || 0);
-          const eta = active.eta_sec != null ? fmtDuration(active.eta_sec) : "đang ước tính…";
+          const eta = active.eta_sec != null && Number(active.eta_sec) > 0 ? fmtDuration(active.eta_sec) : "đang ước tính…";
+          const chBadge = Array.isArray(active.chapters) && active.chapters.length ? ` · Ch.${active.chapters.join(",")}` : "";
           box.innerHTML = `
             <div class="v48-job-live">
               <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap">
-                <strong>⚡ ${esc(active.command_type || "JOB")} · ${esc(active.book_title || active.book_id || "")}</strong>
+                <strong>⚡ ${esc(active.type || "JOB")} · ${esc(active.book_title || "")}${esc(chBadge)}</strong>
                 <span class="v48-pill is-ok">Stage ${stIdx}/${stTot} · ${pct}%</span>
               </div>
               <div class="v48-progress-track"><div class="v48-progress-fill" style="width:${pct}%"></div></div>
-              <div class="muted" style="font-size:12.5px">${esc(active.stage_name || active.message || "Đang xử lý trên Admin-PC…")} · Đã chạy: ${elapsed} · ETA: ${eta}</div>
+              <div class="muted" style="font-size:12.5px">${esc(active.stage_name || "Đang xử lý trên Admin-PC…")} · Đã chạy: ${elapsed} · ETA: ${eta}</div>
               <div style="display:flex;gap:8px;margin-top:8px;flex-wrap:wrap">
-                <button type="button" class="btn btn-secondary btn-sm" id="btn-v48-job-cancel" data-cmd-id="${esc(active.command_id)}">⏸ Tạm dừng / ✕ Hủy lệnh</button>
+                <button type="button" class="btn btn-secondary btn-sm" id="btn-v48-job-cancel" data-cmd-id="${esc(active.cmd_id || "")}">⏸ Tạm dừng / ✕ Hủy lệnh</button>
               </div>
             </div>
           `;
           document.getElementById("btn-v48-job-cancel")?.addEventListener("click", (ev) => {
             const cid = ev.currentTarget.getAttribute("data-cmd-id");
-            this.enqueueCommand("CANCEL_OR_PAUSE_JOB", { target_command_id: cid });
+            this.enqueueCommand("CANCEL_OR_PAUSE_JOB", { target_cmd_id: cid });
           });
         } else {
           box.innerHTML = `<div class="muted" style="font-size:13px">Hiện chưa có tác vụ nào đang chạy trên Admin-PC.</div>`;
@@ -485,28 +487,33 @@
       }
 
       if (hist) {
-        const recent = Array.isArray(st.recent_commands) ? st.recent_commands.slice(0, 12) : [];
-        if (!recent.length) {
+        const qCmds = (this.queueDoc && Array.isArray(this.queueDoc.commands)) ? this.queueDoc.commands.slice().reverse().slice(0, 12) : [];
+        if (!qCmds.length) {
           hist.innerHTML = `<div class="muted" style="font-size:12.5px">Chưa có lịch sử lệnh từ xa.</div>`;
         } else {
-          hist.innerHTML = recent
+          hist.innerHTML = qCmds
             .map((rc) => {
-              const ok = rc.status === "completed";
-              const bad = String(rc.status || "").startsWith("REJECTED") || rc.status === "failed";
+              const status = String(rc.status || "pending");
+              const ok = status === "completed";
+              const bad = status === "rejected" || status === "failed" || Boolean(rc.error_code);
               const pillCls = ok ? "is-ok" : bad ? "is-bad" : "is-warn";
+              const statusLbl = rc.error_code ? `${status} (${rc.error_code})` : status;
+              const pay = rc.payload || {};
+              const desc = rc.error || (rc.result && rc.result.title ? `✓ ${rc.result.title} (${rc.result.chapters_count || 0} chương)` : (pay.book_title || pay.title || pay.rel_path || ""));
               let cta = "";
-              if (ok && rc.command_type === "RENDER_CHAPTERS" && rc.result_chapter) {
-                cta = `<button type="button" class="btn btn-primary btn-sm" data-v48-dl-open-book="${esc(rc.result_book_id || "")}" data-v48-dl-open-ch="${Number(rc.result_chapter)}">⬇ Tải &amp; Mở ngay (Ch.${Number(rc.result_chapter)})</button>`;
-              } else if (ok && rc.command_type === "IMPORT_PC_BOOK" && rc.result_book_id) {
-                cta = `<button type="button" class="btn btn-primary btn-sm" data-v48-open-book="${esc(rc.result_book_id)}">📖 Mở đọc ngay</button>`;
+              if (ok && rc.type === "RENDER_CHAPTERS" && Array.isArray(rc.ready_chapters) && rc.ready_chapters.length) {
+                const firstCh = Number(rc.ready_chapters[0]);
+                cta = `<button type="button" class="btn btn-primary btn-sm" data-v48-dl-open-book="${esc(rc.ready_book_id || pay.book_id || "")}" data-v48-dl-open-ch="${firstCh}">⬇ Tải &amp; Mở ngay (Ch.${firstCh})</button>`;
+              } else if (ok && rc.type === "IMPORT_PC_BOOK" && rc.ready_book_id) {
+                cta = `<button type="button" class="btn btn-primary btn-sm" data-v48-open-book="${esc(rc.ready_book_id)}">📖 Mở đọc ngay</button>`;
               }
               return `
               <div class="v48-hist-row">
                 <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;flex-wrap:wrap">
-                  <strong>${esc(rc.command_type)}</strong>
-                  <span class="v48-pill ${pillCls}">${esc(rc.status)}</span>
+                  <strong>${esc(rc.type || "CMD")}</strong>
+                  <span class="v48-pill ${pillCls}">${esc(statusLbl)}</span>
                 </div>
-                <div class="muted" style="font-size:12px;margin-top:3px">${esc(rc.message || "")}</div>
+                <div class="muted" style="font-size:12px;margin-top:3px">${esc(desc || "Đang chờ Admin-PC xử lý (≤ 15s)…")}</div>
                 ${cta ? `<div style="margin-top:6px">${cta}</div>` : ""}
               </div>`;
             })
@@ -541,6 +548,7 @@
       const app = window.AkiPWA;
       if (!app) return;
       const bookId = app.activeBookId || (app.activeChapterMeta && app.activeChapterMeta.book_id) || "";
+      const bookTitle = app.activeBookTitle || (app.activeChapterMeta && app.activeChapterMeta.book_title) || bookId;
       const chNum = Number(app.activeReadChapterNum || (app.activeChapterMeta && app.activeChapterMeta.chapter_number) || 0);
       if (!bookId || chNum <= 0) {
         app.toast("Hãy mở một chương truyện trước khi gửi lệnh render lên PC.");
@@ -552,8 +560,8 @@
       }
       await this.enqueueCommand("RENDER_CHAPTERS", {
         book_id: bookId,
-        start_chapter: chNum,
-        end_chapter: chNum,
+        book_title: bookTitle,
+        chapters: [chNum],
         style_id: "AUTO",
         voice_mode: "voiceforge_v47_drama",
       });
@@ -614,7 +622,7 @@
           this.enqueueCommand("IMPORT_PC_BOOK", {
             folder_id: folderId,
             rel_path: relPath,
-            title_guess: title,
+            title: title,
             run_codex_first_10: runCodex,
           });
           return;
@@ -645,15 +653,21 @@
 
       document.getElementById("btn-v48-rem-render")?.addEventListener("click", () => {
         if (!this.validateChapterRange()) return;
-        const bookId = document.getElementById("v48-rem-book-select")?.value || "";
+        const sel = document.getElementById("v48-rem-book-select");
+        const bookId = sel?.value || "";
+        const bookTitle = sel?.selectedOptions?.[0]?.textContent || bookId;
         const startCh = Number(document.getElementById("v48-rem-ch-start")?.value || 2501);
         const endCh = Number(document.getElementById("v48-rem-ch-end")?.value || startCh);
+        const lo = Math.min(startCh, endCh);
+        const hi = Math.max(startCh, endCh);
+        const chs = [];
+        for (let c = lo; c <= Math.min(hi, lo + 29); c++) chs.push(c);
         const styleId = document.getElementById("v48-rem-style-select")?.value || "AUTO";
         const voiceMode = document.getElementById("v48-rem-voice-select")?.value || "voiceforge_v47_drama";
         this.enqueueCommand("RENDER_CHAPTERS", {
           book_id: bookId,
-          start_chapter: startCh,
-          end_chapter: endCh,
+          book_title: bookTitle,
+          chapters: chs,
           style_id: styleId,
           voice_mode: voiceMode,
         });
