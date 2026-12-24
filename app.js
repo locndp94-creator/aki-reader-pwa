@@ -4,7 +4,7 @@
 
   const AKICHAP_CACHE = "aki-akichap-offline-v1";
   const DRIVE_SCOPE = "https://www.googleapis.com/auth/drive.file";
-  const THEMES = ["dark", "sepia", "light"];
+  const THEMES = ["dark", "sepia", "light", "amber"];
   const TOMBSTONE_TTL_MS = 90 * 24 * 60 * 60 * 1000;
   const PWA_FONTS = {
     literata: '"Literata", "Noto Serif", serif',
@@ -236,6 +236,9 @@
     const rp = (remoteDoc && remoteDoc.preferences) || {};
     const prefs = (Date.parse(rp.updated_at || "") || 0) > (Date.parse(lp.updated_at || "") || 0) ? Object.assign({}, rp) : Object.assign({}, lp);
     const vr = mergeLwwMap(localDoc && localDoc.voice_ratings, remoteDoc && remoteDoc.voice_ratings);
+    const devPrefs = mergeLwwMap(localDoc && localDoc.device_prefs, remoteDoc && remoteDoc.device_prefs);
+    const devStats = mergeLwwMap(localDoc && localDoc.device_stats, remoteDoc && remoteDoc.device_stats);
+    const tasteFb = mergeLwwLists(localDoc && localDoc.taste_feedback, remoteDoc && remoteDoc.taste_feedback, nowMs);
     const rev = Math.max(Number(localDoc && localDoc.revision || 0), Number(remoteDoc && remoteDoc.revision || 0)) + 1;
     return {
       schema: "aki.drive.progress.v3",
@@ -243,6 +246,9 @@
       updated_at: new Date().toISOString(),
       last_book_id: lastBook,
       preferences: prefs,
+      device_prefs: devPrefs,
+      device_stats: devStats,
+      taste_feedback: tasteFb,
       voice_ratings: vr,
       books: outBooks
     };
@@ -1368,8 +1374,10 @@
       const filt = document.getElementById("pwa-toc-filter");
       if (filt) filt.hidden = pane !== "toc";
       const tocEl = document.getElementById("pwa-drawer-toc-list");
+      const hlWrap = document.getElementById("pwa-drawer-hl-wrap");
       const hlEl = document.getElementById("pwa-drawer-hl-list");
       if (tocEl) tocEl.hidden = pane !== "toc";
+      if (hlWrap) hlWrap.hidden = pane !== "highlights";
       if (hlEl) hlEl.hidden = pane !== "highlights";
       if (pane === "toc") this.renderReadDrawerToc();
       if (pane === "highlights") this.renderReadDrawerHighlights();

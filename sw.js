@@ -1,5 +1,5 @@
-/* AKI Reader V44.6 POLISHED Cloud PWA Service Worker — In-Player Voice Rating + 3-Book Shelf + fflate + OPFS + Codex v3 */
-const SHELL_CACHE = "aki-pwa-shell-v450";
+/* AKI Reader V46.0 PERSONALIZED STUDIO Cloud PWA Service Worker — Quick Triage + Taste Sync + Undo Seek + OLED Warm Amber */
+const SHELL_CACHE = "aki-pwa-shell-v460";
 const SHELL_ASSETS = [
   "./",
   "./index.html",
@@ -16,6 +16,7 @@ const SHELL_ASSETS = [
   "./v40_webgl_depth.js",
   "./zip_reader.js",
   "./app.js",
+  "./v46_pwa.js",
   "./dict_compact.json",
   "./ambient/rain.m4a",
   "./ambient/wind.m4a",

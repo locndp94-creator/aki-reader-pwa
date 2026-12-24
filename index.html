@@ -7,7 +7,7 @@
   <meta name="theme-color" content="#0c1017">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
-  <title>AKI Reader Cloud · V45.0 MASTER</title>
+  <title>AKI Reader Cloud · V46.0 PERSONALIZED STUDIO</title>
   <link rel="manifest" href="./manifest.webmanifest">
   <link rel="icon" href="./icon.svg" type="image/svg+xml">
   <link rel="apple-touch-icon" href="./icon-192.png">
@@ -19,7 +19,7 @@
     <header class="pwa-topbar">
       <div class="pwa-brand">
         <span class="brand-mark">AKI</span>
-        <span class="brand-text">Cloud PWA <small>V45.0</small></span>
+        <span class="brand-text">Cloud PWA <small>V46.0</small></span>
         <span class="net-pill" id="pwa-net-pill">Sẵn sàng</span>
       </div>
       <nav class="pwa-nav" aria-label="Điều hướng Cloud PWA">
@@ -101,6 +101,10 @@
           </div>
         </div>
         <article class="prose-wrap">
+          <details class="pwa-catchup-card" id="pwa-v46-catchup" hidden open>
+            <summary><strong>✨ Chào mừng quay lại (Tóm tắt 10s · 0% Spoiler)</strong></summary>
+            <div id="pwa-v46-catchup-body" class="muted" style="margin-top:6px;font-size:13px;line-height:1.5"></div>
+          </details>
           <h2 id="pwa-read-heading">Chọn một chương ở Thư viện hoặc Tải toàn bộ sách chữ để đọc</h2>
           <div class="prose-body" id="pwa-read-body"></div>
           <nav class="pwa-read-nav" aria-label="Điều hướng chương">
@@ -117,6 +121,7 @@
             <button type="button" class="hl-dot sky" data-pwa-hl="sky" title="Highlight Xanh dương"></button>
             <button type="button" class="hl-dot rose" data-pwa-hl="rose" title="Highlight Hồng"></button>
             <button type="button" class="btn btn-ghost btn-sm" id="btn-pwa-sel-dict">🔍 Tra từ</button>
+            <button type="button" class="btn btn-accent btn-sm" id="btn-pwa-v46-quote">🖼 Quote PNG</button>
             <button type="button" class="btn btn-ghost btn-sm" id="btn-pwa-sel-close">✕</button>
           </div>
           <div class="muted" id="pwa-sel-dict-out" hidden></div>
@@ -136,9 +141,11 @@
             <input type="range" id="pwa-seek" min="0" max="100" step="0.1" value="0" aria-label="Tua âm thanh">
             <div class="time-row"><span id="pwa-cur">00:00</span><span id="pwa-dur">00:00</span></div>
             <div class="controls-row">
+              <button type="button" class="transport-btn" id="btn-pwa-undo-seek" title="Quay lại mốc cũ" hidden>↩ Cũ</button>
               <button type="button" class="transport-btn" id="btn-pwa-rew">−15s</button>
               <button type="button" class="transport-btn play" id="btn-pwa-play">▶</button>
               <button type="button" class="transport-btn" id="btn-pwa-fwd">+30s</button>
+              <button type="button" class="transport-btn" id="btn-pwa-sleep-mark" title="Quay lại mốc trước khi ngủ" hidden>🌙</button>
             </div>
             <div class="extras-row">
               <label>Tốc độ
@@ -209,8 +216,14 @@
                 <button type="button" class="pwa-vr-tag" data-vr-tag="robotic">🤖 Hơi cứng/rè</button>
                 <button type="button" class="pwa-vr-tag" data-vr-tag="pacing">⚡ Nhanh/chậm</button>
               </div>
+              <div class="pwa-vr-gender-row" id="pwa-vr-gender-row">
+                <button type="button" class="pwa-vr-tag" data-pwa-vr-gender="male">♂ Nam</button>
+                <button type="button" class="pwa-vr-tag" data-pwa-vr-gender="female">♀ Nữ</button>
+                <button type="button" class="pwa-vr-tag" data-pwa-vr-gender="youth">🧒 Thiếu niên</button>
+                <input type="text" id="pwa-vr-alias" class="pwa-input" style="flex:1;min-width:120px" placeholder="Bí danh giọng…">
+              </div>
               <div class="pwa-vr-note-row">
-                <input type="text" id="pwa-vr-note" class="pwa-input" placeholder="Ghi chú nhanh về giọng này (tùy chọn)…">
+                <input type="text" id="pwa-vr-note" class="pwa-input" placeholder="Nhận xét chi tiết của bạn (AI sẽ học)…">
                 <button type="button" class="btn btn-primary btn-sm" id="btn-pwa-vr-save">✓ Lưu</button>
               </div>
               <div class="pwa-vr-history" id="pwa-vr-history"></div>
@@ -307,20 +320,24 @@
           <div class="settings-card">
             <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap">
               <h3>🎙 Phòng Tuyển &amp; Chấm Giọng Voice Forge (Tier S &amp; A)</h3>
-              <button type="button" class="btn btn-secondary btn-sm" id="btn-pwa-audition-reload">↻ Nạp từ Drive</button>
+              <div style="display:flex;gap:6px;flex-wrap:wrap">
+                <button type="button" class="btn btn-primary btn-sm" id="btn-pwa-quick-triage">⚡ Lướt chấm 1 tay</button>
+                <button type="button" class="btn btn-secondary btn-sm" id="btn-pwa-audition-reload">↻ Nạp từ Drive</button>
+              </div>
             </div>
-            <p class="muted" id="pwa-audition-summary">Lướt nghe so sánh WAV gốc ↔ Bản Clone VieNeu, xem review Qwen4-35B, chấm 1–10 &amp; gắn ★ Top để Sync V3 về PC.</p>
+            <p class="muted" id="pwa-audition-summary">Lướt nghe so sánh WAV gốc ↔ Bản Clone VieNeu, ghi đè ♂/♀, xem review Qwen4-35B, chấm 1–10 &amp; gắn ★ Top để Sync V3 về PC.</p>
             <div class="pwa-audition-filters">
               <input type="search" id="pwa-aud-search" class="pwa-input" placeholder="Tìm tên giọng, vai, review…">
               <select id="pwa-aud-tier" class="pwa-select" aria-label="Lọc hạng giọng">
                 <option value="all">Tất cả Tier S &amp; A</option>
                 <option value="Tier S">🏆 Tier S</option>
                 <option value="Tier A">✨ Tier A</option>
+                <option value="conflict">⚠ Lệch Nam/Nữ cần duyệt</option>
               </select>
               <select id="pwa-aud-gender" class="pwa-select" aria-label="Lọc giới tính">
                 <option value="all">Nam &amp; Nữ</option>
-                <option value="nam">Nam</option>
-                <option value="nu">Nữ</option>
+                <option value="nam">♂ Nam</option>
+                <option value="nu">♀ Nữ</option>
               </select>
               <select id="pwa-aud-accent" class="pwa-select" aria-label="Lọc vùng miền">
                 <option value="all">Mọi vùng miền</option>
@@ -332,6 +349,44 @@
             </div>
             <audio id="pwa-audition-audio" preload="none" playsinline></audio>
           </div>
+
+          <!-- V46.0: ⚡ Quick 1-Hand Triage Mode (iPhone / Tablet Thumb-Friendly >=44px) -->
+          <div class="pwa-triage-card" id="pwa-v46-triage-card" hidden>
+            <div class="pwa-triage-head">
+              <strong id="pwa-tr-progress">⚡ Đã duyệt 0 / 90 giọng</strong>
+              <button type="button" class="btn btn-ghost btn-sm" id="btn-pwa-tr-exit">✕ Danh sách</button>
+            </div>
+            <div class="pwa-triage-bar"><div class="pwa-triage-fill" id="pwa-tr-fill" style="width:0%"></div></div>
+            <div class="pwa-triage-title-row">
+              <div>
+                <h3 id="pwa-tr-name" style="margin:0;font-size:17px">Đang nạp…</h3>
+                <div class="muted" id="pwa-tr-sub" style="font-size:12.5px"></div>
+              </div>
+              <span class="pwa-aud-badge" id="pwa-tr-badge">Tier S</span>
+            </div>
+            <div id="pwa-tr-conflict-banner" class="pwa-conflict-pill" hidden>⚠ Lệch Nam/Nữ cần duyệt</div>
+            <p id="pwa-tr-review" class="pwa-aud-review"></p>
+            <div class="pwa-triage-play-row">
+              <button type="button" class="btn btn-primary full" id="btn-pwa-tr-autoplay">▶ Tự phát: 4s WAV gốc → 5s Bản Clone</button>
+            </div>
+            <div class="pwa-triage-thumb-grid">
+              <button type="button" class="pwa-thumb-btn" data-tr-gender="male">♂ Nam</button>
+              <button type="button" class="pwa-thumb-btn" data-tr-gender="female">♀ Nữ</button>
+              <button type="button" class="pwa-thumb-btn" data-tr-gender="youth">🧒 Thiếu niên</button>
+            </div>
+            <div class="pwa-triage-thumb-grid">
+              <button type="button" class="pwa-thumb-btn" id="btn-pwa-tr-top">☆ Top</button>
+              <button type="button" class="pwa-thumb-btn" id="btn-pwa-tr-bad">🚫 Loại</button>
+              <button type="button" class="pwa-thumb-btn is-accent" id="btn-pwa-tr-next">⏭ Lưu &amp; Tiếp</button>
+            </div>
+            <div class="pwa-aud-rate-row">
+              <strong id="pwa-tr-score-lbl">8.5 / 10</strong>
+              <input type="range" id="pwa-tr-slider" min="1" max="10" step="0.5" value="8.5" aria-label="Điểm giọng">
+            </div>
+            <input type="text" id="pwa-tr-alias" class="pwa-input" placeholder="Bí danh thân thiện (tùy chọn)…">
+            <input type="text" id="pwa-tr-comment" class="pwa-input" placeholder="Nhận xét nhanh của bạn cho AI học…">
+          </div>
+
           <div id="pwa-audition-list" class="pwa-audition-list"></div>
         </div>
       </section>
@@ -369,6 +424,22 @@
             </div>
             <div id="offline-cached-list" class="cached-list"></div>
           </div>
+
+          <!-- V46.0: General Experience Feedback Box for AI Taste Learning + Multi-Device Stats -->
+          <div class="settings-card">
+            <h3>✍ Góp Ý Trải Nghiệm Cho AI Học Gu (Sync V3 → PC Qwen4-35B)</h3>
+            <div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:6px">
+              <select id="pwa-v46-fb-area" class="pwa-select">
+                <option value="listen">🎧 Nghe &amp; Giọng</option>
+                <option value="cinema">🎬 Cinema</option>
+                <option value="read">📖 Đọc</option>
+                <option value="codex">🧭 Bách khoa</option>
+              </select>
+              <input type="text" id="pwa-v46-fb-text" class="pwa-input" style="flex:1;min-width:170px" placeholder="Nhập góp ý để AI học Gu…">
+              <button type="button" class="btn btn-primary btn-sm" id="btn-pwa-v46-fb-send">✓ Lưu Sync V3</button>
+            </div>
+            <p class="muted" id="pwa-v46-stats-line" style="margin-top:8px;font-size:12px">📊 Thống kê thiết bị (tách bạch P08 PC): đang nạp…</p>
+          </div>
         </div>
       </section>
     </main>
@@ -402,8 +473,24 @@
       <button type="button" class="btn btn-ghost btn-sm" id="btn-pwa-toc-active" title="Về chương đang đọc">📍</button>
     </div>
     <div id="pwa-drawer-toc-list" class="pwa-drawer-list"></div>
-    <div id="pwa-drawer-hl-list" class="pwa-drawer-list" hidden></div>
+    <div id="pwa-drawer-hl-wrap" hidden>
+      <input type="search" id="pwa-v46-hl-global" class="pwa-input" style="margin-bottom:6px" placeholder="🔍 Tìm Highlight &amp; ghi chú toàn bộ các sách…">
+      <div id="pwa-drawer-hl-list" class="pwa-drawer-list"></div>
+    </div>
   </aside>
+
+  <!-- V46.0 Quote Card PNG Modal (100% Offline HTML5 Canvas) -->
+  <div class="pwa-modal-backdrop" id="pwa-quote-backdrop" hidden></div>
+  <div class="pwa-modal" id="pwa-quote-modal" hidden role="dialog" aria-modal="true" aria-label="Xuất ảnh trích dẫn PNG">
+    <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px">
+      <strong>🖼 Quote Card PNG (Offline Canvas)</strong>
+      <button type="button" class="btn btn-ghost btn-sm" id="btn-pwa-quote-close">✕</button>
+    </div>
+    <canvas id="pwa-quote-canvas" width="900" height="1125" style="width:100%;border-radius:12px;border:1px solid var(--border)"></canvas>
+    <div class="hero-btns" style="margin-top:8px">
+      <button type="button" class="btn btn-primary btn-sm" id="btn-pwa-quote-dl">⬇ Tải ảnh PNG</button>
+    </div>
+  </div>
 
   <div class="pwa-modal-backdrop" id="pwa-codex-modal-backdrop" hidden></div>
   <div class="pwa-modal" id="pwa-codex-modal" hidden role="dialog" aria-modal="true" aria-label="Hồ sơ nhân vật chi tiết">
@@ -420,5 +507,6 @@
   <script src="./v40_webgl_depth.js" defer></script>
   <script src="./zip_reader.js" defer></script>
   <script src="./app.js" defer></script>
+  <script src="./v46_pwa.js" defer></script>
 </body>
 </html>
