@@ -769,3 +769,177 @@ html[data-theme="amber"] body {
   .brand-text { font-size: 13px; }
   .net-pill { display: none; }
 }
+
+/* ==================== V48.1 50-STYLE GALLERY, STUDIO OPTIONS, WEBTOON & PC DOCTOR ==================== */
+.v48-style-selected-bar {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px;
+  border-radius: 12px;
+  border: 1px solid var(--accent);
+  background: var(--accent-soft);
+  flex-wrap: wrap;
+}
+.v48-style-mini-thumb {
+  width: 72px;
+  height: 46px;
+  object-fit: cover;
+  border-radius: 8px;
+  border: 1px solid rgba(255,255,255,0.2);
+  flex-shrink: 0;
+}
+.v48-opt-checks {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 14px;
+  margin-top: 10px;
+  padding: 10px;
+  border-radius: 10px;
+  background: rgba(255,255,255,0.025);
+  border: 1px solid var(--border);
+  font-size: 12.5px;
+}
+.v48-opt-checks label {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  cursor: pointer;
+}
+.v48-style-modal {
+  width: min(920px, 95vw) !important;
+  max-height: 90vh !important;
+}
+.v48-style-cats {
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+  margin-bottom: 6px;
+}
+.v48-cat-pill {
+  padding: 5px 10px;
+  border-radius: 999px;
+  border: 1px solid var(--border);
+  background: var(--surface-2);
+  color: var(--muted);
+  font-size: 11.5px;
+  font-weight: 700;
+  cursor: pointer;
+}
+.v48-cat-pill.is-active {
+  background: var(--accent);
+  color: var(--accent-ink);
+  border-color: var(--accent);
+}
+.v48-style-inspector {
+  padding: 12px;
+  border-radius: 12px;
+  border: 1px solid var(--accent);
+  background: rgba(229, 184, 105, 0.08);
+  margin-bottom: 10px;
+}
+.v48-style-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(156px, 1fr));
+  gap: 10px;
+}
+.v48-style-card {
+  border-radius: 12px;
+  overflow: hidden;
+  border: 1px solid var(--border);
+  background: rgba(255,255,255,0.025);
+  display: flex;
+  flex-direction: column;
+}
+.v48-style-card.is-selected {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 2px rgba(229, 184, 105, 0.25);
+}
+.v48-style-thumb-wrap {
+  position: relative;
+  aspect-ratio: 16/10;
+  background: #0a0e16;
+  cursor: pointer;
+  overflow: hidden;
+}
+.v48-style-thumb-wrap img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.v48-style-code {
+  position: absolute;
+  left: 6px;
+  top: 6px;
+  padding: 2px 6px;
+  border-radius: 6px;
+  background: rgba(10,14,22,0.85);
+  color: var(--accent);
+  font-size: 10.5px;
+  font-weight: 800;
+}
+.v48-style-score {
+  position: absolute;
+  right: 6px;
+  top: 6px;
+  padding: 2px 6px;
+  border-radius: 6px;
+  background: rgba(16,185,129,0.88);
+  color: #06281e;
+  font-size: 10.5px;
+  font-weight: 800;
+}
+.v48-style-body {
+  padding: 8px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  flex: 1;
+}
+.v48-style-name { font-weight: 700; font-size: 12.5px; line-height: 1.3; }
+.v48-style-sub { font-size: 11px; color: var(--muted); }
+.v48-style-acts { display: flex; gap: 5px; margin-top: auto; padding-top: 4px; }
+.v48-style-acts .btn { flex: 1; min-height: 34px; padding: 4px 6px; font-size: 11.5px; }
+.v48-doc-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+  gap: 6px;
+}
+.v48-doc-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  padding: 7px 10px;
+  border-radius: 9px;
+  border: 1px solid var(--border);
+  background: rgba(255,255,255,0.02);
+  font-size: 12px;
+}
+.v48-wt-strip {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 8px 0 60px;
+}
+.v48-wt-panel {
+  margin: 0;
+  border-radius: 12px;
+  overflow: hidden;
+  border: 1px solid var(--border);
+  background: var(--surface);
+}
+.v48-wt-panel img { width: 100%; height: auto; display: block; }
+.v48-wt-panel figcaption {
+  padding: 10px 12px;
+  font-size: 14px;
+  line-height: 1.6;
+  font-family: var(--read-family);
+}
+@keyframes v48KenBurns {
+  0% { transform: scale(1.0) translate(0, 0); }
+  100% { transform: scale(1.06) translate(-1.2%, -0.8%); }
+}
+.v48-kenburns {
+  animation: v48KenBurns 14s ease-in-out infinite alternate;
+}

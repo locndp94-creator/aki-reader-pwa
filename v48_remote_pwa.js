@@ -313,6 +313,9 @@
         const ollamaSt = h.ollama_live ? "🟢 Qwen4-35B Live" : "⚪ Qwen4 nghỉ";
         meta.textContent = `${host} · ${lockSt} · ${ollamaSt} · Kho nguồn PC: ${catCnt} sách (.epub/.txt/.pdf) · Zero-Port Drive Mailbox`;
       }
+      if (window.V48StudioParity && window.V48StudioParity.renderPcDoctor) {
+        window.V48StudioParity.renderPcDoctor(this.statusDoc);
+      }
     },
 
     renderCatalog() {
@@ -429,6 +432,12 @@
       if (cur && byId.has(cur)) sel.value = cur;
       else if (window.AkiPWA && window.AkiPWA.activeBookId && byId.has(window.AkiPWA.activeBookId)) {
         sel.value = window.AkiPWA.activeBookId;
+      }
+      const codexSel = document.getElementById("v48-rem-codex-book");
+      if (codexSel) {
+        const prevC = codexSel.value;
+        codexSel.innerHTML = sel.innerHTML;
+        if (prevC && byId.has(prevC)) codexSel.value = prevC;
       }
     },
 
@@ -558,12 +567,23 @@
         app.toast("🔒 Ch.2470..Ch.2500 bị khóa bất biến (IMMUTABLE_DONE) và đã có sẵn gói Cinema/Audio!");
         return;
       }
+      const styleId = (window.V48StudioParity && window.V48StudioParity.selectedStyleId) || document.getElementById("v48-rem-style-select")?.value || "AUTO";
+      const maxPanels = Number(document.getElementById("v48-rem-panels")?.value || 6);
+      const aspectRatio = document.getElementById("v48-rem-aspect")?.value || "16:10";
+      const voiceMode = document.getElementById("v48-rem-voice-select")?.value || "voiceforge_v47_drama";
       await this.enqueueCommand("RENDER_CHAPTERS", {
         book_id: bookId,
         book_title: bookTitle,
         chapters: [chNum],
-        style_id: "AUTO",
-        voice_mode: "voiceforge_v47_drama",
+        style_id: styleId,
+        max_panels: maxPanels,
+        aspect_ratio: aspectRatio,
+        voice_mode: voiceMode,
+        enable_depth: document.getElementById("v48-opt-depth") ? document.getElementById("v48-opt-depth").checked : true,
+        enable_vlm_qc: document.getElementById("v48-opt-vlm") ? document.getElementById("v48-opt-vlm").checked : true,
+        enable_inner_dsp: document.getElementById("v48-opt-inner-dsp") ? document.getElementById("v48-opt-inner-dsp").checked : true,
+        use_taste_profile: document.getElementById("v48-opt-taste") ? document.getElementById("v48-opt-taste").checked : true,
+        full_chapter: document.getElementById("v48-opt-fullch") ? document.getElementById("v48-opt-fullch").checked : true,
       });
     },
 
@@ -662,14 +682,23 @@
         const hi = Math.max(startCh, endCh);
         const chs = [];
         for (let c = lo; c <= Math.min(hi, lo + 29); c++) chs.push(c);
-        const styleId = document.getElementById("v48-rem-style-select")?.value || "AUTO";
+        const styleId = (window.V48StudioParity && window.V48StudioParity.selectedStyleId) || document.getElementById("v48-rem-style-select")?.value || "AUTO";
+        const maxPanels = Number(document.getElementById("v48-rem-panels")?.value || 6);
+        const aspectRatio = document.getElementById("v48-rem-aspect")?.value || "16:10";
         const voiceMode = document.getElementById("v48-rem-voice-select")?.value || "voiceforge_v47_drama";
         this.enqueueCommand("RENDER_CHAPTERS", {
           book_id: bookId,
           book_title: bookTitle,
           chapters: chs,
           style_id: styleId,
+          max_panels: maxPanels,
+          aspect_ratio: aspectRatio,
           voice_mode: voiceMode,
+          enable_depth: document.getElementById("v48-opt-depth") ? document.getElementById("v48-opt-depth").checked : true,
+          enable_vlm_qc: document.getElementById("v48-opt-vlm") ? document.getElementById("v48-opt-vlm").checked : true,
+          enable_inner_dsp: document.getElementById("v48-opt-inner-dsp") ? document.getElementById("v48-opt-inner-dsp").checked : true,
+          use_taste_profile: document.getElementById("v48-opt-taste") ? document.getElementById("v48-opt-taste").checked : true,
+          full_chapter: document.getElementById("v48-opt-fullch") ? document.getElementById("v48-opt-fullch").checked : true,
         });
       });
 

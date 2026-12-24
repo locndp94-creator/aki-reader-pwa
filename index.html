@@ -65,6 +65,7 @@
               <button type="button" class="btn btn-accent" id="btn-download-fullbook">📚 Tải toàn bộ sách chữ</button>
               <button type="button" class="btn btn-accent" id="btn-open-audition-arena">🎙 Phòng Tuyển Giọng Voice Forge</button>
               <button type="button" class="btn btn-accent" id="btn-open-remote-studio">🖥 Điều khiển PC (Kho EPUB)</button>
+              <button type="button" class="btn btn-accent" id="btn-open-50-styles-hero">🎨 Kho 50 Phong Cách Tranh</button>
               <button type="button" class="btn btn-ghost" id="btn-open-local-akichap">📂 Mở tệp .akichap</button>
               <input type="file" id="input-local-akichap" accept=".akichap,.zip,.akibook" hidden>
             </div>
@@ -95,6 +96,16 @@
             <button type="button" class="btn btn-ghost btn-sm" id="btn-pwa-align" title="Đổi căn lề Trái / Đều">≡ Trái</button>
             <button type="button" class="btn btn-ghost btn-sm" id="btn-pwa-font-dec">A−</button>
             <button type="button" class="btn btn-ghost btn-sm" id="btn-pwa-font-inc">A+</button>
+            <select id="pwa-read-lh-select" class="pwa-select" aria-label="Giãn dòng">
+              <option value="1.6">Dòng gọn</option>
+              <option value="1.85" selected>Dòng thoáng</option>
+              <option value="2.1">Dòng rộng</option>
+            </select>
+            <select id="pwa-read-width-select" class="pwa-select" aria-label="Độ rộng khung chữ">
+              <option value="58ch">Khung hẹp</option>
+              <option value="70ch" selected>Khung vừa</option>
+              <option value="86ch">Khung rộng</option>
+            </select>
             <button type="button" class="btn btn-ghost btn-sm" id="btn-pwa-bookmark">🔖 Lưu dấu</button>
             <button type="button" class="btn btn-ghost btn-sm" id="btn-pwa-highlights-open">🖍 Dấu &amp; Ghi chú</button>
             <button type="button" class="btn btn-ghost btn-sm" id="btn-pwa-autoscroll" title="Tự cuộn rảnh tay">📜 Tự cuộn</button>
@@ -255,9 +266,14 @@
             <strong id="pwa-cinema-title">Cinema</strong>
             <div class="toolbar-right">
               <button type="button" class="btn btn-primary btn-sm" id="btn-pwa-cinema-play">▶ Phát</button>
+              <button type="button" class="btn btn-ghost btn-sm" id="btn-pwa-cinema-webtoon" title="Chuyển chế độ Cinema / Cuộn dọc Webtoon">📜 Webtoon</button>
+              <button type="button" class="btn btn-ghost btn-sm is-active" id="btn-pwa-cinema-depth" title="Bật/Tắt 2.5D Depth Parallax">🌊 2.5D</button>
+              <button type="button" class="btn btn-ghost btn-sm is-active" id="btn-pwa-cinema-kenburns" title="Bật/Tắt chuyển động Ken Burns">✨ Motion</button>
+              <button type="button" class="btn btn-accent btn-sm" id="btn-pwa-cinema-styles" title="Mở kho 50 phong cách hình ảnh">🎨 50 Style</button>
               <span id="pwa-cinema-counter">0 / 0</span>
             </div>
           </div>
+          <div id="pwa-cinema-webtoon-strip" class="v48-wt-strip" hidden></div>
           <div class="cinema-frame">
             <button type="button" class="cinema-arrow" id="btn-pwa-prev-panel" aria-label="Khung trước">‹</button>
             <img id="pwa-cinema-img" alt="Khung tranh Cinema" src="./icon.svg">
@@ -435,8 +451,9 @@
           </div>
 
           <div class="settings-card">
-            <h3 style="margin:0 0 8px">🎬 Mục 2 · Ra Lệnh Render Chương (Cinema + Audio Drama V47)</h3>
-            <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:8px">
+            <h3 style="margin:0 0 8px">🎬 Mục 2 · Cấu Hình Render &amp; Chọn Phong Cách (Đủ 50 Style Như PC)</h3>
+            <div id="v48-selected-style-preview" class="v48-style-selected-bar"></div>
+            <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:8px;margin-top:10px">
               <label style="display:flex;flex-direction:column;gap:4px;font-size:12.5px">Sách trên PC
                 <select id="v48-rem-book-select" class="pwa-select"></select>
               </label>
@@ -446,22 +463,44 @@
               <label style="display:flex;flex-direction:column;gap:4px;font-size:12.5px">Đến chương
                 <input type="number" id="v48-rem-ch-end" class="pwa-input" min="1" value="2501">
               </label>
-              <label style="display:flex;flex-direction:column;gap:4px;font-size:12.5px">Phong cách tranh
+              <label style="display:flex;flex-direction:column;gap:4px;font-size:12.5px">Phong cách tranh (50 Style + AUTO)
                 <select id="v48-rem-style-select" class="pwa-select">
-                  <option value="AUTO" selected>AUTO (Qwen4 tự chọn)</option>
-                  <option value="S01">S01 · Thủy Mặc Tiên Hiệp</option>
-                  <option value="S02">S02 · Sơn Dầu Cổ Phong</option>
-                  <option value="S11">S11 · Manhua Đậm Nét</option>
-                  <option value="S21">S21 · Cyberpunk Đô Thị</option>
+                  <option value="AUTO" selected>AUTO · Qwen4 Tự Chọn</option>
                 </select>
               </label>
-              <label style="display:flex;flex-direction:column;gap:4px;font-size:12.5px">Động cơ Giọng đọc
+              <label style="display:flex;flex-direction:column;gap:4px;font-size:12.5px">Số khung tranh / chương
+                <select id="v48-rem-panels" class="pwa-select">
+                  <option value="4">4 tranh (Nhanh · ~2p/ch)</option>
+                  <option value="6" selected>6 tranh (Mặc định · ~3p/ch)</option>
+                  <option value="8">8 tranh (Chi tiết · ~4p/ch)</option>
+                  <option value="12">12 tranh (Rất chi tiết · ~6p/ch)</option>
+                  <option value="20">20 tranh (Siêu dài · ~10p/ch)</option>
+                  <option value="30">30 tranh (Phim dài · ~15p/ch)</option>
+                </select>
+              </label>
+              <label style="display:flex;flex-direction:column;gap:4px;font-size:12.5px">Tỷ lệ khung hình Ming HQ
+                <select id="v48-rem-aspect" class="pwa-select">
+                  <option value="16:10" selected>16:10 Cinema (1024×640)</option>
+                  <option value="1:1">1:1 Vuông (1024×1024)</option>
+                  <option value="9:16">9:16 Dọc Mobile (768×1344)</option>
+                </select>
+              </label>
+              <label style="display:flex;flex-direction:column;gap:4px;font-size:12.5px">Động cơ Giọng đọc &amp; Phân vai
                 <select id="v48-rem-voice-select" class="pwa-select">
-                  <option value="voiceforge_v47_drama" selected>Voice Forge Đa Giọng V47</option>
-                  <option value="piper_fast">Piper Ngọc Ngạn (Nhanh)</option>
+                  <option value="voiceforge_v47_drama" selected>Voice Forge Đa Giọng V47 (Tier S + Qwen4)</option>
+                  <option value="hybrid_piper_vf">Hybrid Piper Ngọc Ngạn + Voice Forge</option>
+                  <option value="piper_fast">Piper Ngọc Ngạn (Đơn giọng siêu nhanh)</option>
                 </select>
               </label>
             </div>
+            <div class="v48-opt-checks">
+              <label><input type="checkbox" id="v48-opt-depth" checked> 🌊 Depth 2.5D Parallax</label>
+              <label><input type="checkbox" id="v48-opt-vlm" checked> 👁 Auto-QC VLM (qwen3-vl)</label>
+              <label><input type="checkbox" id="v48-opt-inner-dsp" checked> 🎧 Hiệu ứng Nội tâm DSP</label>
+              <label><input type="checkbox" id="v48-opt-taste" checked> 🧠 Áp dụng Gu Cá Nhân</label>
+              <label><input type="checkbox" id="v48-opt-fullch" checked> 📖 Render 100% toàn văn</label>
+            </div>
+            <p class="muted" id="v48-rem-estimate" style="font-size:12px;margin-top:6px"></p>
             <div id="v48-rem-immutable-warn" class="pwa-conflict-pill" style="margin-top:8px" hidden></div>
             <div class="hero-btns" style="margin-top:10px">
               <button type="button" class="btn btn-primary" id="btn-v48-rem-render">🚀 Gửi lệnh Render lên PC</button>
@@ -472,6 +511,30 @@
             <h3 style="margin:0 0 8px">⏱ Mục 3 · Tiến Trình &amp; Lịch Sử Lệnh Trên Admin-PC</h3>
             <div id="v48-rem-active-job"></div>
             <div id="v48-rem-history" class="v48-hist-list" style="margin-top:10px"></div>
+          </div>
+
+          <div class="settings-card">
+            <h3 style="margin:0 0 8px">🧠 Mục 4 · Bách Khoa Qwen4-35B, Học Gu &amp; System Doctor PC</h3>
+            <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:flex-end;margin-bottom:10px">
+              <label style="flex:1 1 180px;display:flex;flex-direction:column;gap:4px;font-size:12.5px">Sách cần quét Bách khoa Qwen4
+                <select id="v48-rem-codex-book" class="pwa-select"></select>
+              </label>
+              <label style="display:flex;flex-direction:column;gap:4px;font-size:12.5px">Mốc chương
+                <select id="v48-rem-codex-chapters" class="pwa-select">
+                  <option value="10" selected>10 chương đầu</option>
+                  <option value="30">30 chương đầu</option>
+                  <option value="100">100 chương đầu</option>
+                  <option value="9999">Toàn bộ sách</option>
+                </select>
+              </label>
+              <button type="button" class="btn btn-primary btn-sm" id="btn-v48-rem-codex-run">🧠 Quét Qwen4</button>
+            </div>
+            <div class="hero-btns" style="margin-bottom:12px">
+              <button type="button" class="btn btn-accent btn-sm" id="btn-v48-rem-learn-taste">✨ Qwen4 Học Lại Gu Cá Nhân</button>
+              <button type="button" class="btn btn-secondary btn-sm" id="btn-v48-rem-rescan-drive">↻ Quét Lại 247 Sách &amp; Sync Drive</button>
+            </div>
+            <div style="font-weight:700;font-size:13px;margin-bottom:6px">🩺 System Doctor Admin-PC (7 Hạng Mục Live)</div>
+            <div id="v48-pwa-doctor-grid" class="v48-doc-grid"></div>
           </div>
         </div>
       </section>
@@ -586,6 +649,26 @@
     <div id="pwa-modal-body"></div>
     <input type="file" id="input-pwa-custom-avatar" accept="image/*" hidden>
   </div>
+  <!-- V48.1 Full 50-Style Visual Gallery & Inspector Modal -->
+  <div class="pwa-modal-backdrop" id="v48-style-modal-backdrop" hidden></div>
+  <div class="pwa-modal v48-style-modal" id="v48-style-modal" hidden role="dialog" aria-modal="true" aria-label="Kho 50 Phong Cách Hình Ảnh">
+    <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:8px">
+      <strong>🎨 Kho 50 Phong Cách Hình Ảnh Ming HQ (+ AUTO · S00)</strong>
+      <button type="button" class="btn btn-ghost btn-sm" id="btn-v48-style-modal-close">✕ Đóng</button>
+    </div>
+    <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:8px">
+      <input type="search" id="v48-style-search" class="pwa-input" style="flex:1 1 180px" placeholder="Tìm phong cách (thủy mặc, manhua, cyberpunk, kinh dị…)">
+      <select id="v48-style-sort" class="pwa-select" aria-label="Sắp xếp style">
+        <option value="index" selected>Mã S01 → S50</option>
+        <option value="score">Điểm Audit cao nhất</option>
+      </select>
+    </div>
+    <div id="v48-style-cats" class="v48-style-cats"></div>
+    <p class="muted" id="v48-style-count" style="font-size:12px;margin:4px 0 8px"></p>
+    <div id="v48-style-inspector" class="v48-style-inspector" hidden></div>
+    <div id="v48-style-grid" class="v48-style-grid"></div>
+  </div>
+
   <div class="pwa-toast" id="pwa-toast" hidden></div>
 
   <script src="./vendor/fflate.umd.js" defer></script>
@@ -594,6 +677,7 @@
   <script src="./app.js" defer></script>
   <script src="./v46_pwa.js" defer></script>
   <script src="./v47_pwa.js" defer></script>
+  <script src="./v48_studio_parity.js" defer></script>
   <script src="./v48_remote_pwa.js" defer></script>
 </body>
 </html>
