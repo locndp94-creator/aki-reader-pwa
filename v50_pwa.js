@@ -205,9 +205,25 @@
       "  <input id='v50p-alias' class='pwa-input' style='width:100%;margin-bottom:6px;' placeholder='Bí danh gợi nhớ...'/>",
       "  <input id='v50p-comment' class='pwa-input' style='width:100%;margin-bottom:10px;' placeholder='Nhận xét của bạn...'/>",
       "  <button type='button' id='v50p-save' class='btn btn-primary' style='width:100%;'>💾 Lưu &amp; Đồng Bộ Google Drive 5TB</button>",
+      "  <hr style='border:0;border-top:1px solid #334155;margin:12px 0;'/>",
+      "  <div style='font-size:12px;color:#cbd5e1;margin-bottom:6px;'><strong>📚 Quy Trình Bible-First Toàn Truyện (Cho Mọi Sách Mới):</strong> Quét toàn bộ chương → Bách khoa Nhân vật, Thế giới, Quan hệ, Biến cố → Dựng trọn bộ Model Ảnh &amp; Phân vai Giọng trước khi Render.</div>",
+      "  <button type='button' id='v50p-build-bible' class='btn btn-secondary' style='width:100%;'>🧬 Gửi lệnh PC: Xây Character Bible Toàn Truyện (Pha 1+2)</button>",
       "</div>"
     ].join("");
     document.body.appendChild(bg);
+
+    document.getElementById("v50p-build-bible").onclick = function () {
+      var app = getApp();
+      var rem = window.V48Remote;
+      var bid = (app && (app.activeBookId || (app.activeChapterMeta && app.activeChapterMeta.book_id))) || "";
+      if (!rem || typeof rem.enqueueCommand !== "function") {
+        if (app && app.toast) app.toast("Hãy mở tab Điều khiển PC để ghép đôi trước khi gửi lệnh.");
+        return;
+      }
+      rem.enqueueCommand("BUILD_FULL_BIBLE", { book_id: bid, max_chars: 100, max_variants_chars: 25, max_locations: 14 });
+      if (app && app.toast) app.toast("🚀 Đã gửi lệnh Xây Character Bible Toàn Truyện (Pha 1+2) tới Admin-PC!");
+      bg.style.display = "none";
+    };
 
     document.getElementById("v50p-close").onclick = function () { bg.style.display = "none"; };
     document.getElementById("v50p-score-range").oninput = function (e) { curScore100 = parseInt(e.target.value, 10); updateBadge(); };
