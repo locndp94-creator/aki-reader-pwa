@@ -1,5 +1,5 @@
-/* AKI Reader V48.3 GOLDEN FINAL Cloud PWA Service Worker */
-const SHELL_CACHE = "aki-pwa-shell-v484-realtime";
+/* AKI Reader V49.1 Cloud PWA Service Worker */
+const SHELL_CACHE = "aki-pwa-shell-v491-ladder";
 const SHELL_ASSETS = [
   "./",
   "./index.html",
@@ -21,6 +21,7 @@ const SHELL_ASSETS = [
   "./v48_studio_parity.js",
   "./v48_remote_pwa.js",
   "./v48_codex_studio_pwa.js",
+  "./v484_realtime_sync_ui.js",
   "./styles_catalog_50.json",
   "./dict_compact.json",
   "./ambient/rain.m4a",

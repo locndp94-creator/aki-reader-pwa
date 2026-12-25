@@ -771,17 +771,51 @@
       document.getElementById("v48-rem-ch-start")?.addEventListener("input", () => this.validateChapterRange());
       document.getElementById("v48-rem-ch-end")?.addEventListener("input", () => this.validateChapterRange());
 
+      document.querySelectorAll("[data-v491-tier]").forEach((btn) => {
+        btn.addEventListener("click", () => {
+          const tier = Number(btn.getAttribute("data-v491-tier") || 5);
+          const sEl = document.getElementById("v48-rem-ch-start");
+          const eEl = document.getElementById("v48-rem-ch-end");
+          let startCh = Number(sEl?.value || 2513);
+          if (startCh >= 2470 && startCh <= 2500) {
+            startCh = 2501;
+            if (sEl) sEl.value = String(startCh);
+          }
+          let cnt = 0, cur = startCh, last = startCh;
+          while (cnt < tier && cur < startCh + tier + 40) {
+            if (!(cur >= 2470 && cur <= 2500)) { last = cur; cnt++; }
+            cur++;
+          }
+          if (eEl) eEl.value = String(last);
+          this.validateChapterRange();
+        });
+      });
+
       document.getElementById("btn-v48-rem-render")?.addEventListener("click", () => {
-        if (!this.validateChapterRange()) return;
         const sel = document.getElementById("v48-rem-book-select");
         const bookId = sel?.value || "";
         const bookTitle = sel?.selectedOptions?.[0]?.textContent || bookId;
-        const startCh = Number(document.getElementById("v48-rem-ch-start")?.value || 2501);
+        const startCh = Number(document.getElementById("v48-rem-ch-start")?.value || 2513);
         const endCh = Number(document.getElementById("v48-rem-ch-end")?.value || startCh);
         const lo = Math.min(startCh, endCh);
         const hi = Math.max(startCh, endCh);
         const chs = [];
-        for (let c = lo; c <= Math.min(hi, lo + 29); c++) chs.push(c);
+        for (let c = lo; c <= hi && chs.length < 200; c++) {
+          if (c >= 2470 && c <= 2500) continue; // Auto-skip IMMUTABLE_DONE
+          chs.push(c);
+        }
+        if (!chs.length) {
+          window.AkiPWA && window.AkiPWA.toast("🔒 Toàn bộ dải chọn nằm trong Ch.2470..2500 (khóa bất biến)!");
+          return;
+        }
+        let confirmLarge = false;
+        if (chs.length >= 50) {
+          confirmLarge = window.confirm(
+            `Gate C: Bạn đang gửi lô lớn ${chs.length} chương (Ch.${chs[0]}..Ch.${chs[chs.length - 1]}). ` +
+            `Quá trình chạy nhiều giờ và cần dung lượng ổ D / Drive đủ. Bạn chắc chắn muốn khởi chạy?`
+          );
+          if (!confirmLarge) return;
+        }
         const styleId = (window.V48StudioParity && window.V48StudioParity.selectedStyleId) || document.getElementById("v48-rem-style-select")?.value || "AUTO";
         const maxPanels = Number(document.getElementById("v48-rem-panels")?.value || 6);
         const aspectRatio = document.getElementById("v48-rem-aspect")?.value || "16:10";
@@ -790,6 +824,7 @@
           book_id: bookId,
           book_title: bookTitle,
           chapters: chs,
+          confirm_large_batch: confirmLarge,
           style_id: styleId,
           max_panels: maxPanels,
           panel_count: maxPanels,
