@@ -2358,6 +2358,12 @@
       const canvasEl = document.getElementById("pwa-cinema-depth-canvas");
       if (p.depth_url && canvasEl && window.V40DepthRenderer) {
         if (!this._depthRenderer) this._depthRenderer = new window.V40DepthRenderer(canvasEl);
+        const dStr = Number(p.depth_strength || (p.dimension_tier === "3D" ? 1.2 : (p.dimension_tier === "2D" ? 0.35 : 0.85)));
+        if (typeof this._depthRenderer.setStrength === "function") {
+          this._depthRenderer.setStrength(dStr);
+        } else if ("strength" in this._depthRenderer) {
+          this._depthRenderer.strength = 0.025 * Math.max(0.3, Math.min(1.4, dStr));
+        }
         if (imgEl) imgEl.hidden = true;
         canvasEl.hidden = false;
         this._depthRenderer.loadPair(p.image_url, p.depth_url).catch(() => {
@@ -2369,7 +2375,8 @@
         if (canvasEl) canvasEl.hidden = true;
         if (imgEl) { imgEl.hidden = false; imgEl.src = p.image_url || "./icon.svg"; }
       }
-      document.getElementById("pwa-cinema-counter").textContent = `${this.activePanelIdx + 1} / ${arr.length}`;
+      const dimTag = p.dimension_tier ? ` · ${p.dimension_tier}` : "";
+      document.getElementById("pwa-cinema-counter").textContent = `${this.activePanelIdx + 1} / ${arr.length}${dimTag}`;
       const l0 = (p.lines && p.lines[0]) || null;
       document.getElementById("pwa-cinema-speaker").textContent = l0
         ? (l0.speaker ? nfc(`🎭 ${l0.speaker} (${l0.voice_name || "VieNeu"})`) : nfc(`🎙 Người dẫn chuyện · ${l0.voice_name || "Piper Ngọc Ngạn"}`))
