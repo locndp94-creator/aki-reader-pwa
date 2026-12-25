@@ -839,6 +839,8 @@
       this.initLiveVoiceRatingUI();
       document.getElementById("btn-pwa-cinema-rate-voice")?.addEventListener("click", () => {
         this.switchTab("listen");
+        const det = document.getElementById("pwa-vr-details");
+        if (det) det.open = true;
         window.setTimeout(() => {
           document.getElementById("pwa-voice-rate-card")?.scrollIntoView({ behavior: "smooth", block: "center" });
         }, 120);
@@ -1720,7 +1722,9 @@
             });
           }
         }
-        this.toast(`⏭ Chuyển mượt sang Ch.${target.chapter_number} (Pre-buffered)!`);
+        this.toast(`⏭ Chuyển liền mạch sang Ch.${target.chapter_number} (Đã tải sẵn)!`);
+        // V51.2: Immediately top-up the rolling 5-chapter ahead buffer!
+        this.prefetchNextChapters(5);
         return;
       }
       this.toast(`⏭ Chuyển sang Ch.${target.chapter_number}…`);
@@ -1795,53 +1799,143 @@
       return `${label} thất bại: HTTP ${resp.status}${detail ? " (" + detail + ")" : ""}`;
     },
 
-    async connectGoogleDrive() {
+    async connectGoogleDrive(opts) {
+      const options = opts || {};
       if (isLocalDebugOrigin() && this.cfg.apiBase !== "https://www.googleapis.com") {
         this.accessToken = this.accessToken || "mock-token";
         this.updateNetPill();
-        await this.loadLibraryIndex();
-        return;
+        if (!options.skipPostActions) await this.loadLibraryIndex();
+        return true;
       }
       if (!this.cfg.clientId) {
         this.switchTab("cloud");
         this.toast("Hãy nhập Google OAuth Client ID (scope drive.file) trước.");
-        return;
+        return false;
       }
       if (!window.google || !window.google.accounts || !window.google.accounts.oauth2) {
-        await new Promise((resolve, reject) => {
-          const s = document.createElement("script");
-          s.src = "https://accounts.google.com/gsi/client";
-          s.onload = resolve;
-          s.onerror = () => reject(new Error("Không tải được Google Identity Services"));
-          document.head.appendChild(s);
-        }).catch((e) => this.toast(e.message));
+        try {
+          await new Promise((resolve, reject) => {
+            const s = document.createElement("script");
+            s.src = "https://accounts.google.com/gsi/client";
+            s.onload = resolve;
+            s.onerror = () => reject(new Error("Không tải được Google Identity Services"));
+            document.head.appendChild(s);
+          });
+        } catch (e) {
+          this.toast(e.message);
+          return false;
+        }
       }
-      if (window.google && window.google.accounts && window.google.accounts.oauth2) {
-        const tc = window.google.accounts.oauth2.initTokenClient({
-          client_id: this.cfg.clientId,
-          scope: DRIVE_SCOPE,
-          callback: async (resp) => {
-            if (resp && resp.access_token) {
-              this.accessToken = resp.access_token;
-              try {
-                const ttlSec = Math.max(300, Number(resp.expires_in || 3500) - 90);
-                sessionStorage.setItem("aki_pwa_drive_token", resp.access_token);
-                sessionStorage.setItem("aki_pwa_drive_exp", String(Date.now() + ttlSec * 1000));
-              } catch (_) {}
-              this.updateNetPill();
-              this.toast("✓ Đã kết nối Google Drive 5TB (scope drive.file)!");
-              await this.loadLibraryIndex();
-              await this.syncProgress("login");
-              const pending = this._pendingAfterLogin;
-              this._pendingAfterLogin = null;
-              if (typeof pending === "function") {
-                try { await pending(); } catch (_) {}
+      if (!window.google || !window.google.accounts || !window.google.accounts.oauth2) return false;
+      return await new Promise((resolve) => {
+        let settled = false;
+        const done = (ok) => {
+          if (settled) return;
+          settled = true;
+          resolve(ok);
+        };
+        const timer = window.setTimeout(() => done(false), 90000);
+        try {
+          const tc = window.google.accounts.oauth2.initTokenClient({
+            client_id: this.cfg.clientId,
+            scope: DRIVE_SCOPE,
+            error_callback: () => {
+              window.clearTimeout(timer);
+              done(false);
+            },
+            callback: async (resp) => {
+              window.clearTimeout(timer);
+              if (resp && resp.access_token) {
+                this.accessToken = resp.access_token;
+                try {
+                  const ttlSec = Math.max(300, Number(resp.expires_in || 3500) - 90);
+                  sessionStorage.setItem("aki_pwa_drive_token", resp.access_token);
+                  sessionStorage.setItem("aki_pwa_drive_exp", String(Date.now() + ttlSec * 1000));
+                } catch (_) {}
+                this.updateNetPill("☁ Drive Online", false);
+                if (!options.skipPostActions) {
+                  this.toast("✓ Đã kết nối Google Drive 5TB (scope drive.file)!");
+                  await this.loadLibraryIndex();
+                  await this.loadPwaCodex(true, true).catch(() => {});
+                  await this.syncProgress("login");
+                  const pending = this._pendingAfterLogin;
+                  this._pendingAfterLogin = null;
+                  if (typeof pending === "function") {
+                    try { await pending(); } catch (_) {}
+                  }
+                }
+                done(true);
+              } else {
+                done(false);
               }
             }
-          }
-        });
-        tc.requestAccessToken();
+          });
+          tc.requestAccessToken(options.prompt !== undefined ? { prompt: options.prompt } : {});
+        } catch (err) {
+          window.clearTimeout(timer);
+          this.toast("Lỗi đăng nhập Google Drive: " + (err && err.message || err));
+          done(false);
+        }
+      });
+    },
+
+    // V51.2: True 1-Click All-Device Sync (Auto-Login Drive -> Library -> Codex + 100 Portraits -> Voices -> 2-Way CRDT Progress -> 5-Chapter Prefetch)
+    async oneClickFullSync(onStage) {
+      const report = (msg) => {
+        if (typeof onStage === "function") {
+          try { onStage(msg); } catch (_) {}
+        }
+      };
+      let loggedIn = this.hasValidDriveToken();
+      if (!loggedIn) {
+        report("🔐 Đang đăng nhập Google Drive…");
+        this.toast("🔐 Đang tự động đăng nhập Google Drive 5TB…");
+        loggedIn = await this.connectGoogleDrive({ skipPostActions: true });
       }
+      if (!loggedIn && !this.accessToken) {
+        this.toast("⚠️ Chưa đăng nhập được Google Drive — đang làm mới từ dữ liệu Offline trong máy.");
+        await this.loadLibraryIndex().catch(() => {});
+        await this.loadPwaCodex(false, false).catch(() => {});
+        return { ok: false, loggedIn: false, reason: "drive_login_cancelled" };
+      }
+
+      const summary = { ok: true, loggedIn: true, chapters: 0, codexChars: 0, progressSynced: false, remoteRefreshed: false };
+      report("📚 Tải danh sách chương…");
+      await this.loadLibraryIndex().catch(() => {});
+      if (this.libraryIndex && Array.isArray(this.libraryIndex.books)) {
+        summary.chapters = this.libraryIndex.books.reduce((acc, b) => acc + ((b.chapters || []).length), 0);
+      }
+
+      report("🎭 Tải Bách khoa & ảnh nhân vật…");
+      const cx = await this.loadPwaCodex(false, true).catch(() => null);
+      if (cx && Array.isArray(cx.characters)) summary.codexChars = cx.characters.length;
+
+      report("🎙 Cập nhật kho giọng…");
+      await this.loadVoiceAuditionArena(true).catch(() => {});
+
+      report("☁️ Đồng bộ tiến độ 2 chiều…");
+      await this.syncProgress("one_click_sync").catch(() => {});
+      summary.progressSynced = true;
+
+      if (window.V48RemotePWA && typeof window.V48RemotePWA.refreshAll === "function") {
+        report("💻 Cập nhật trạng thái PC…");
+        await window.V48RemotePWA.refreshAll(true).catch(() => {});
+        summary.remoteRefreshed = true;
+      }
+
+      // Immediately refresh active book's dual progress & trigger 5-chapter prefetch!
+      const bid = this.getActiveBookId();
+      if (bid && this.progressDoc && this.progressDoc.books && this.progressDoc.books[bid]) {
+        this.renderDualProgressBanner(this.progressDoc.books[bid]);
+        this.renderOtherDeviceBanner(this.progressDoc.books[bid]);
+      }
+      this.prefetchNextChapters(5);
+      this.toast(`✅ Đồng bộ hoàn tất: ${summary.chapters} chương · ${summary.codexChars} nhân vật (có ảnh) · Tiến độ 2 chiều!`);
+      return summary;
+    },
+
+    async syncNow() {
+      return await this.oneClickFullSync();
     },
 
     async driveFetch(path, opts) {
@@ -2196,6 +2290,8 @@
         this.renderOtherDeviceBanner(saved);
         this.switchTab(targetTab || "listen");
         this.toast(fromCache ? `✓ Ch.${ch.chapter_number} sẵn sàng (${unpacked.storageMode})!` : `✓ Đã tải & giải nén Ch.${ch.chapter_number}!`);
+        // V51.2: Automatically prefetch next 5 chapters sequentially into OPFS for gapless playback!
+        this.prefetchNextChapters(5);
       } catch (e) {
         if (e && e.code === "NEEDS_DRIVE_LOGIN") {
           this._pendingAfterLogin = () => this.openAkiChap(book, ch, targetTab);
@@ -2592,29 +2688,110 @@
       this.toast(`🩺 OPFS Health: ${opfsList.length} gói đang lưu an toàn (có kiểm tra pack_sha256).`);
     },
 
-    async maybePreloadNextChapter() {
+    updatePrefetchBadge(readyCount, targetCount, downloadingChNum) {
+      const b1 = document.getElementById("pwa-listen-prefetch-badge");
+      const b2 = document.getElementById("pwa-cinema-prefetch-badge");
+      const show = targetCount > 0;
+      let txt = "";
+      if (show) {
+        if (downloadingChNum) {
+          txt = `⏳ Tải sẵn ${readyCount}/${targetCount} (Ch.${downloadingChNum}…)`;
+        } else if (readyCount >= targetCount) {
+          txt = `⚡ Sẵn sàng ${readyCount}/${targetCount} chương kế`;
+        } else {
+          txt = `✈ Offline ${readyCount}/${targetCount} chương kế`;
+        }
+      }
+      [b1, b2].forEach((el) => {
+        if (!el) return;
+        el.hidden = !show;
+        if (show) el.textContent = txt;
+      });
+    },
+
+    // V51.2 Rolling 5-Chapter Auto-Prefetch Engine (Low-RAM Sequential OPFS + Pre-Buffered Immediate Next)
+    async prefetchNextChapters(aheadCount) {
       if (!this.activeChapterMeta || !this.libraryIndex) return;
       const b = (this.libraryIndex.books || []).find((x) => x.book_id === this.activeChapterMeta.book_id);
       if (!b || !Array.isArray(b.chapters)) return;
       const curNum = Number(this.activeChapterMeta.chapter.chapter_number);
-      const nextCh = b.chapters.find((c) => Number(c.chapter_number) > curNum);
-      if (!nextCh) return;
-      const key = `./_offline/${b.book_id}/ch_${nextCh.chapter_number}.akichap`;
-      if (this._preloadedKey === key) return;
-      this._preloadedKey = key;
-      try {
-        let unpacked = await window.AkiZipReader.openFromOpfs(key, String(nextCh.sha256 || ""));
-        if (!unpacked && this.hasValidDriveToken()) {
-          const res = await this.fetchAkiChapResponse(b, nextCh);
-          unpacked = res && res.unpacked;
-        }
-        if (unpacked) {
-          if (this._prebufferedNext && this._prebufferedNext.unpacked) {
-            try { this._prebufferedNext.unpacked.revokeAll(); } catch (_) {}
+      const count = Math.max(1, Math.min(8, Number(aheadCount || 5)));
+      const idx = b.chapters.findIndex((c) => Number(c.chapter_number) === curNum);
+      const targets = idx >= 0
+        ? b.chapters.slice(idx + 1, idx + 1 + count)
+        : b.chapters.filter((c) => Number(c.chapter_number) > curNum).slice(0, count);
+      if (!targets.length) {
+        this.updatePrefetchBadge(0, 0, 0);
+        return;
+      }
+
+      const runToken = (this._prefetchRunSeq || 0) + 1;
+      this._prefetchRunSeq = runToken;
+      const opfsList = await window.AkiZipReader.listOpfsChapters().catch(() => []);
+      const opfsMap = new Map(opfsList.map((x) => [x.key, x]));
+
+      let ready = 0;
+      const isAlreadyCached = (ch) => {
+        const key = `./_offline/${b.book_id}/ch_${ch.chapter_number}.akichap`;
+        const sk = window.AkiZipReader.sanitizeKey(key);
+        const hit = opfsMap.get(sk);
+        if (!hit) return false;
+        if (ch.sha256 && hit.pack_sha256 && hit.pack_sha256 !== String(ch.sha256)) return false;
+        return true;
+      };
+      targets.forEach((ch) => { if (isAlreadyCached(ch)) ready++; });
+      this.updatePrefetchBadge(ready, targets.length, 0);
+
+      for (let i = 0; i < targets.length; i++) {
+        if (this._prefetchRunSeq !== runToken) return;
+        const ch = targets[i];
+        const key = `./_offline/${b.book_id}/ch_${ch.chapter_number}.akichap`;
+        const already = isAlreadyCached(ch);
+        try {
+          if (i === 0) {
+            // Immediate next chapter: keep pre-unpacked in RAM so audio.onended swaps in < 30ms!
+            const hasPre = this._prebufferedNext && this._prebufferedNext.bookId === b.book_id && Number(this._prebufferedNext.chNum) === Number(ch.chapter_number);
+            if (!hasPre) {
+              if (!already) this.updatePrefetchBadge(ready, targets.length, ch.chapter_number);
+              let unpacked = await window.AkiZipReader.openFromOpfs(key, String(ch.sha256 || ""));
+              if (!unpacked && !this.hasValidDriveToken()) {
+                unpacked = await window.AkiZipReader.openFromOpfs(key, "");
+              }
+              if (!unpacked && (this.hasValidDriveToken() || isLocalDebugOrigin())) {
+                const res = await this.fetchAkiChapResponse(b, ch);
+                unpacked = res && res.unpacked;
+                if (unpacked && !already) ready++;
+              }
+              if (this._prefetchRunSeq !== runToken) {
+                if (unpacked) { try { unpacked.revokeAll(); } catch (_) {} }
+                return;
+              }
+              if (unpacked) {
+                if (this._prebufferedNext && this._prebufferedNext.unpacked) {
+                  try { this._prebufferedNext.unpacked.revokeAll(); } catch (_) {}
+                }
+                this._prebufferedNext = { bookId: b.book_id, chNum: Number(ch.chapter_number), cacheKey: key, unpacked };
+                this._preloadedKey = key;
+              }
+            }
+          } else if (!already && (this.hasValidDriveToken() || isLocalDebugOrigin())) {
+            // Chapters +2..+5: stream sequentially into OPFS, then IMMEDIATELY revoke Blob URLs to keep iPhone RAM tiny!
+            this.updatePrefetchBadge(ready, targets.length, ch.chapter_number);
+            const res = await this.fetchAkiChapResponse(b, ch);
+            if (res && res.unpacked) {
+              try { res.unpacked.revokeAll(); } catch (_) {}
+              ready++;
+            }
           }
-          this._prebufferedNext = { bookId: b.book_id, chNum: Number(nextCh.chapter_number), cacheKey: key, unpacked };
-        }
-      } catch (_) {}
+        } catch (_) {}
+        if (this._prefetchRunSeq !== runToken) return;
+        this.updatePrefetchBadge(ready, targets.length, 0);
+      }
+      this.refreshOfflineList().catch(() => {});
+    },
+
+    async maybePreloadNextChapter() {
+      return await this.prefetchNextChapters(5);
     },
 
     // ==================== V45.0 VOICE AUDITION ARENA (TOP 60-100 VOICE FORGE ON IPHONE & TABLET) ====================
@@ -2944,15 +3121,15 @@
       return c.portrait_data_uri || monogramUri(c.name, c.gender);
     },
 
-    async loadPwaCodex(silent) {
+    async loadPwaCodex(silent, forceRemote) {
       const pill = document.getElementById("pwa-codex-pill");
       const books = (this.libraryIndex && this.libraryIndex.books) || [];
       const bid = this.getActiveBookId();
       const book = books.find((b) => b.book_id === bid) || books[0] || null;
       const cacheKey = `./_offline/${bid}/codex_bundle.json`;
 
-      let doc = this._codexBundle && this._codexBundle.book_id === bid ? this._codexBundle : null;
-      if (!doc && "caches" in window) {
+      let doc = (!forceRemote && this._codexBundle && this._codexBundle.book_id === bid) ? this._codexBundle : null;
+      if (!doc && !forceRemote && "caches" in window) {
         try {
           const cache = await caches.open(AKICHAP_CACHE);
           const hit = await cache.match(cacheKey);
@@ -2989,7 +3166,7 @@
       } catch (_) {}
 
       if (!doc) {
-        if (!silent && pill) pill.textContent = "Chưa có codex_bundle.json — bấm ☁ Kết nối Google Drive để đồng bộ Bách khoa.";
+        if (!silent && pill) pill.textContent = "Chưa có codex_bundle.json — bấm 🔄 Đồng bộ để tự đăng nhập Drive & tải Bách khoa.";
         return null;
       }
       this._codexBundle = doc;
@@ -3002,7 +3179,7 @@
       if (!doc) return;
       const bid = doc.book_id || this.getActiveBookId();
       const rawMax = this.getCodexMaxChapter(bid);
-      const totalCh = Math.max(1, Number(doc.total_chapters_known || 1));
+      const totalCh = Math.max(1, Number(doc.total_chapters_known || doc.total_chapters_scanned || 1));
       const maxCh = Math.min(totalCh, Math.max(1, rawMax));
       const savedP = this.progressDoc.books && this.progressDoc.books[bid];
       const activeLimit = Number(this.activeReadChapterNum || 0) || Number(savedP && savedP.read_chapter || 0) || 1;

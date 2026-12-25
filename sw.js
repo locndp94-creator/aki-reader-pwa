@@ -1,5 +1,5 @@
-/* AKI Reader V51.1 Cloud PWA Service Worker */
-const SHELL_CACHE = "aki-pwa-shell-v51-1-owner-hybrid";
+/* AKI Reader V51.2 Cloud PWA Service Worker */
+const SHELL_CACHE = "aki-pwa-shell-v51-2-portraits-iphone-prefetch-sync";
 const SHELL_ASSETS = [
   "./",
   "./index.html",

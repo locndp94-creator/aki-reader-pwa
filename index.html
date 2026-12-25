@@ -145,16 +145,34 @@
         </div>
       </section>
 
-      <!-- 3. LISTEN -->
+      <!-- 3. LISTEN (V51.2 iPhone Single-Screen Layout: Image -> Live Reading Text -> Essential Controls -> Collapsible Secondary Controls) -->
       <section class="pwa-view" id="pwa-view-listen" data-view="listen" hidden>
-        <div class="listen-grid">
-          <div class="listen-card">
+        <div class="listen-grid v512-listen-grid">
+          <div class="listen-stage-card" id="pwa-listen-stage">
             <div class="art-wrap" id="pwa-listen-art-wrap" title="Chạm để xem Cinema đúng giây hiện tại">
               <img id="pwa-listen-img" alt="Ảnh minh họa chương" src="./icon.svg">
+              <span class="pwa-prefetch-badge" id="pwa-listen-prefetch-badge" hidden>⚡ Sẵn sàng 0/5</span>
               <span class="pwa-panel-badge" id="pwa-listen-panel-badge" hidden>🖼 Tranh 1 / 1</span>
-              <span class="voice-chip" id="pwa-voice-chip">🎙 Piper Ngọc Ngạn</span>
+              <div class="art-caption-overlay">
+                <h2 id="pwa-listen-title">Chưa mở chương audio</h2>
+                <span class="voice-chip" id="pwa-voice-chip">🎙 Piper Ngọc Ngạn</span>
+              </div>
             </div>
-            <h2 id="pwa-listen-title">Chưa mở chương audio</h2>
+            <audio id="pwa-audio" preload="metadata" playsinline></audio>
+          </div>
+
+          <div class="karaoke-card" id="pwa-karaoke-card">
+            <div class="karaoke-head">
+              <strong>📖 Câu chữ đang đọc (chạm để tua)</strong>
+              <div style="display:flex;align-items:center;gap:6px">
+                <button type="button" class="btn btn-accent btn-sm" id="btn-pwa-resume-scroll" hidden>⬇ Về câu đọc</button>
+                <span id="pwa-lines-count">0 câu</span>
+              </div>
+            </div>
+            <div class="karaoke-list" id="pwa-karaoke-list"></div>
+          </div>
+
+          <div class="listen-card listen-transport-card" id="pwa-listen-transport-card">
             <input type="range" id="pwa-seek" min="0" max="100" step="0.1" value="0" aria-label="Tua âm thanh">
             <div class="time-row"><span id="pwa-cur">00:00</span><span id="pwa-dur">00:00</span></div>
             <div class="controls-row">
@@ -164,104 +182,103 @@
               <button type="button" class="transport-btn" id="btn-pwa-fwd">+30s</button>
               <button type="button" class="transport-btn" id="btn-pwa-sleep-mark" title="Quay lại mốc trước khi ngủ" hidden>🌙</button>
             </div>
-            <div class="extras-row">
-              <label>Tốc độ
-                <select id="pwa-speed" class="pwa-select">
-                  <option value="0.85">0.85×</option>
-                  <option value="1" selected>1.0×</option>
-                  <option value="1.15">1.15×</option>
-                  <option value="1.25">1.25×</option>
-                  <option value="1.5">1.5×</option>
-                </select>
-              </label>
-              <label>🌙 Hẹn ngủ
-                <select id="pwa-sleep" class="pwa-select">
-                  <option value="0" selected>Tắt</option>
-                  <option value="15">15p</option>
-                  <option value="30">30p</option>
-                  <option value="45">45p</option>
-                  <option value="chapter">Hết chương</option>
-                </select>
-              </label>
-              <button type="button" class="btn btn-ghost btn-sm is-active" id="btn-pwa-art-sync" title="Tự động đổi tranh theo lời đọc">🔄 Đổi tranh</button>
-              <button type="button" class="btn btn-ghost btn-sm is-active" id="btn-pwa-autonext">⏭ Tự qua chương</button>
-            </div>
-            <div class="extras-row">
-              <label>🎚 EQ Giọng
-                <select id="pwa-eq" class="pwa-select">
-                  <option value="standard" selected>Chuẩn</option>
-                  <option value="night_clear">Ban đêm rõ lời</option>
-                  <option value="warm_story">Ấm áp kể chuyện</option>
-                </select>
-              </label>
-              <label>🌧 Âm nền (CC0 Auto-Duck)
-                <select id="pwa-ambient" class="pwa-select">
-                  <option value="off" selected>Tắt</option>
-                  <option value="rain">Mưa đêm</option>
-                  <option value="wind">Gió núi</option>
-                  <option value="fire">Lửa trại</option>
-                  <option value="guqin">Cổ cầm nhẹ</option>
-                </select>
-              </label>
-            </div>
-            <div class="offline-row">
-              <button type="button" class="btn btn-accent full" id="btn-save-offline">⬇ Lưu offline chương này (~20 MB)</button>
-            </div>
+          </div>
 
-            <!-- V44.6 Live In-Player Voice Rating & Feedback (Sync V3 -> Drive 5TB <-> PC Kho Giọng) -->
-            <div class="pwa-vr-card" id="pwa-voice-rate-card" aria-label="Chấm điểm & đánh giá giọng đọc">
-              <div class="pwa-vr-head">
-                <strong>🎙 Đánh giá giọng đang nghe</strong>
-                <div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap">
-                  <select id="pwa-vr-target" class="pwa-select pwa-vr-select" aria-label="Chọn giọng cần đánh giá">
-                    <option value="piper:luong-ngoc-ngan">Piper Ngọc Ngạn (Dẫn chuyện)</option>
-                  </select>
-                  <button type="button" class="btn btn-ghost btn-sm" id="btn-pwa-open-audition-from-listen" title="Mở Phòng Tuyển Giọng Voice Forge">🎙 Tuyển giọng →</button>
+          <div class="listen-card listen-secondary-card" id="pwa-listen-secondary-card">
+            <details class="pwa-more-controls" id="pwa-listen-more-details">
+              <summary>⚙ Tốc độ · Hẹn ngủ · Đổi tranh · EQ · Âm nền · Lưu Offline</summary>
+              <div class="pwa-more-controls-body">
+                <div class="extras-row">
+                  <label>Tốc độ
+                    <select id="pwa-speed" class="pwa-select">
+                      <option value="0.85">0.85×</option>
+                      <option value="1" selected>1.0×</option>
+                      <option value="1.15">1.15×</option>
+                      <option value="1.25">1.25×</option>
+                      <option value="1.5">1.5×</option>
+                    </select>
+                  </label>
+                  <label>🌙 Hẹn ngủ
+                    <select id="pwa-sleep" class="pwa-select">
+                      <option value="0" selected>Tắt</option>
+                      <option value="15">15p</option>
+                      <option value="30">30p</option>
+                      <option value="45">45p</option>
+                      <option value="chapter">Hết chương</option>
+                    </select>
+                  </label>
+                  <button type="button" class="btn btn-ghost btn-sm is-active" id="btn-pwa-art-sync" title="Tự động đổi tranh theo lời đọc">🔄 Đổi tranh</button>
+                  <button type="button" class="btn btn-ghost btn-sm is-active" id="btn-pwa-autonext">⏭ Tự qua chương</button>
+                </div>
+                <div class="extras-row">
+                  <label>🎚 EQ Giọng
+                    <select id="pwa-eq" class="pwa-select">
+                      <option value="standard" selected>Chuẩn</option>
+                      <option value="night_clear">Ban đêm rõ lời</option>
+                      <option value="warm_story">Ấm áp kể chuyện</option>
+                    </select>
+                  </label>
+                  <label>🌧 Âm nền (CC0 Auto-Duck)
+                    <select id="pwa-ambient" class="pwa-select">
+                      <option value="off" selected>Tắt</option>
+                      <option value="rain">Mưa đêm</option>
+                      <option value="wind">Gió núi</option>
+                      <option value="fire">Lửa trại</option>
+                      <option value="guqin">Cổ cầm nhẹ</option>
+                    </select>
+                  </label>
+                </div>
+                <div class="offline-row">
+                  <button type="button" class="btn btn-accent full" id="btn-save-offline">⬇ Lưu offline chương này (~20 MB)</button>
                 </div>
               </div>
-              <div class="pwa-vr-score-row">
-                <span class="pwa-vr-score-badge" id="pwa-vr-score-label">8.0 / 10</span>
-                <input type="range" id="pwa-vr-slider" min="1" max="10" step="0.5" value="8" aria-label="Chấm điểm giọng từ 1 đến 10">
-                <button type="button" class="btn btn-ghost btn-sm" id="btn-pwa-vr-top" title="Đánh dấu giọng tuyển chọn Top 30">☆ Top</button>
-                <button type="button" class="btn btn-ghost btn-sm" id="btn-pwa-vr-bad" title="Báo giọng lỗi / nên thay">🚫 Lỗi</button>
-              </div>
-              <div class="pwa-vr-tags" id="pwa-vr-tags">
-                <button type="button" class="pwa-vr-tag" data-vr-tag="natural">👍 Tự nhiên</button>
-                <button type="button" class="pwa-vr-tag" data-vr-tag="accurate_tones">🎯 Chuẩn dấu</button>
-                <button type="button" class="pwa-vr-tag" data-vr-tag="fits_character">🎭 Hợp khí chất</button>
-                <button type="button" class="pwa-vr-tag" data-vr-tag="wrong_tone">⚠ Sai dấu/ngọng</button>
-                <button type="button" class="pwa-vr-tag" data-vr-tag="robotic">🤖 Hơi cứng/rè</button>
-                <button type="button" class="pwa-vr-tag" data-vr-tag="pacing">⚡ Nhanh/chậm</button>
-              </div>
-              <div class="pwa-vr-gender-row" id="pwa-vr-gender-row">
-                <button type="button" class="pwa-vr-tag" data-pwa-vr-gender="male">♂ Nam</button>
-                <button type="button" class="pwa-vr-tag" data-pwa-vr-gender="female">♀ Nữ</button>
-                <button type="button" class="pwa-vr-tag" data-pwa-vr-gender="youth">🧒 Thiếu niên</button>
-                <input type="text" id="pwa-vr-alias" class="pwa-input" style="flex:1;min-width:120px" placeholder="Bí danh giọng…">
-              </div>
-              <div class="pwa-vr-note-row">
-                <input type="text" id="pwa-vr-note" class="pwa-input" placeholder="Nhận xét chi tiết của bạn (AI sẽ học)…">
-                <button type="button" class="btn btn-primary btn-sm" id="btn-pwa-vr-save">✓ Lưu</button>
-              </div>
-              <div class="pwa-vr-history" id="pwa-vr-history"></div>
-            </div>
+            </details>
 
-            <audio id="pwa-audio" preload="metadata" playsinline></audio>
-          </div>
-          <div class="karaoke-card">
-            <div class="karaoke-head">
-              <strong>Lời thoại đồng bộ (chạm để tua)</strong>
-              <div style="display:flex;align-items:center;gap:6px">
-                <button type="button" class="btn btn-accent btn-sm" id="btn-pwa-resume-scroll" hidden>⬇ Về câu đang đọc</button>
-                <span id="pwa-lines-count">0 câu</span>
+            <!-- V44.6 Live In-Player Voice Rating & Feedback (Sync V3 -> Drive 5TB <-> PC Kho Giọng) -->
+            <details class="pwa-more-controls" id="pwa-vr-details">
+              <summary>🎙 Chấm điểm &amp; đánh giá giọng đang nghe</summary>
+              <div class="pwa-vr-card" id="pwa-voice-rate-card" aria-label="Chấm điểm & đánh giá giọng đọc">
+                <div class="pwa-vr-head">
+                  <strong>🎙 Đánh giá giọng đang nghe</strong>
+                  <div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap">
+                    <select id="pwa-vr-target" class="pwa-select pwa-vr-select" aria-label="Chọn giọng cần đánh giá">
+                      <option value="piper:luong-ngoc-ngan">Piper Ngọc Ngạn (Dẫn chuyện)</option>
+                    </select>
+                    <button type="button" class="btn btn-ghost btn-sm" id="btn-pwa-open-audition-from-listen" title="Mở Phòng Tuyển Giọng Voice Forge">🎙 Tuyển giọng →</button>
+                  </div>
+                </div>
+                <div class="pwa-vr-score-row">
+                  <span class="pwa-vr-score-badge" id="pwa-vr-score-label">8.0 / 10</span>
+                  <input type="range" id="pwa-vr-slider" min="1" max="10" step="0.5" value="8" aria-label="Chấm điểm giọng từ 1 đến 10">
+                  <button type="button" class="btn btn-ghost btn-sm" id="btn-pwa-vr-top" title="Đánh dấu giọng tuyển chọn Top 30">☆ Top</button>
+                  <button type="button" class="btn btn-ghost btn-sm" id="btn-pwa-vr-bad" title="Báo giọng lỗi / nên thay">🚫 Lỗi</button>
+                </div>
+                <div class="pwa-vr-tags" id="pwa-vr-tags">
+                  <button type="button" class="pwa-vr-tag" data-vr-tag="natural">👍 Tự nhiên</button>
+                  <button type="button" class="pwa-vr-tag" data-vr-tag="accurate_tones">🎯 Chuẩn dấu</button>
+                  <button type="button" class="pwa-vr-tag" data-vr-tag="fits_character">🎭 Hợp khí chất</button>
+                  <button type="button" class="pwa-vr-tag" data-vr-tag="wrong_tone">⚠ Sai dấu/ngọng</button>
+                  <button type="button" class="pwa-vr-tag" data-vr-tag="robotic">🤖 Hơi cứng/rè</button>
+                  <button type="button" class="pwa-vr-tag" data-vr-tag="pacing">⚡ Nhanh/chậm</button>
+                </div>
+                <div class="pwa-vr-gender-row" id="pwa-vr-gender-row">
+                  <button type="button" class="pwa-vr-tag" data-pwa-vr-gender="male">♂ Nam</button>
+                  <button type="button" class="pwa-vr-tag" data-pwa-vr-gender="female">♀ Nữ</button>
+                  <button type="button" class="pwa-vr-tag" data-pwa-vr-gender="youth">🧒 Thiếu niên</button>
+                  <input type="text" id="pwa-vr-alias" class="pwa-input" style="flex:1;min-width:120px" placeholder="Bí danh giọng…">
+                </div>
+                <div class="pwa-vr-note-row">
+                  <input type="text" id="pwa-vr-note" class="pwa-input" placeholder="Nhận xét chi tiết của bạn (AI sẽ học)…">
+                  <button type="button" class="btn btn-primary btn-sm" id="btn-pwa-vr-save">✓ Lưu</button>
+                </div>
+                <div class="pwa-vr-history" id="pwa-vr-history"></div>
               </div>
-            </div>
-            <div class="karaoke-list" id="pwa-karaoke-list"></div>
+            </details>
           </div>
         </div>
       </section>
 
-      <!-- 4. CINEMA -->
+      <!-- 4. CINEMA (V51.2 Compact Mobile: Artwork -> Spoken Subtitle IMMEDIATELY Below -> Controls/Ratings Below) -->
       <section class="pwa-view" id="pwa-view-cinema" data-view="cinema" hidden>
         <div class="cinema-wrap">
           <div class="cinema-bar">
@@ -271,7 +288,7 @@
               <button type="button" class="btn btn-ghost btn-sm" id="btn-pwa-cinema-webtoon" title="Chuyển chế độ Cinema / Cuộn dọc Webtoon">📜 Webtoon</button>
               <button type="button" class="btn btn-ghost btn-sm is-active" id="btn-pwa-cinema-depth" title="Bật/Tắt 2.5D Depth Parallax">🌊 2.5D</button>
               <button type="button" class="btn btn-ghost btn-sm is-active" id="btn-pwa-cinema-kenburns" title="Bật/Tắt chuyển động Ken Burns">✨ Motion</button>
-              <button type="button" class="btn btn-accent btn-sm" id="btn-pwa-cinema-styles" title="Mở kho 50 phong cách hình ảnh">🎨 50 Style</button>
+              <button type="button" class="btn btn-accent btn-sm" id="btn-pwa-cinema-styles" title="Mở kho 32 phong cách hình ảnh">🎨 Style</button>
               <span id="pwa-cinema-counter">0 / 0</span>
             </div>
           </div>
@@ -283,16 +300,17 @@
             <button type="button" class="cinema-arrow" id="btn-pwa-next-panel" aria-label="Khung sau">›</button>
           </div>
           <div class="cinema-sub">
-            <div class="pwa-sub-top">
+            <div class="pwa-sub-top compact">
               <span class="voice-chip inline" id="pwa-cinema-speaker">🎙 Người dẫn chuyện · Piper Ngọc Ngạn</span>
-              <div class="pwa-fidelity-strip" aria-label="Đánh giá độ khớp tranh với truyện">
-                <button type="button" class="btn btn-ghost btn-sm" data-pwa-fidelity="match">👍 Khớp</button>
-                <button type="button" class="btn btn-ghost btn-sm" data-pwa-fidelity="mismatch">⚠ Lệch</button>
-                <button type="button" class="btn btn-ghost btn-sm" data-pwa-fidelity="art_defect">🖼 Lỗi tranh</button>
-                <button type="button" class="btn btn-accent btn-sm" id="btn-pwa-cinema-rate-voice" title="Chấm điểm nhanh giọng đang phát">🎙 Chấm giọng</button>
-              </div>
+              <span class="pwa-prefetch-pill-inline" id="pwa-cinema-prefetch-badge" hidden>⚡ Sẵn sàng 0/5</span>
             </div>
             <p id="pwa-cinema-text">Mở một chương `.akichap` để xem tranh Cinema đồng bộ.</p>
+            <div class="pwa-fidelity-strip pwa-fidelity-below" aria-label="Đánh giá độ khớp tranh với truyện">
+              <button type="button" class="btn btn-ghost btn-sm" data-pwa-fidelity="match">👍 Khớp</button>
+              <button type="button" class="btn btn-ghost btn-sm" data-pwa-fidelity="mismatch">⚠ Lệch</button>
+              <button type="button" class="btn btn-ghost btn-sm" data-pwa-fidelity="art_defect">🖼 Lỗi tranh</button>
+              <button type="button" class="btn btn-accent btn-sm" id="btn-pwa-cinema-rate-voice" title="Chấm điểm nhanh giọng đang phát">🎙 Chấm giọng</button>
+            </div>
           </div>
         </div>
       </section>

@@ -988,3 +988,216 @@ html[data-theme="amber"] body {
   border: 1px solid var(--border);
   background: var(--surface);
 }
+
+/* ==================== V51.2 IPHONE SINGLE-SCREEN IMAGE + READING TEXT & 5-CHAPTER PREFETCH ==================== */
+.v512-listen-grid {
+  display: grid;
+  grid-template-columns: minmax(320px, 430px) 1fr;
+  grid-template-areas:
+    "stage karaoke"
+    "transport karaoke"
+    "secondary karaoke";
+  gap: 14px;
+  align-items: start;
+}
+.listen-stage-card {
+  grid-area: stage;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 16px;
+  padding: 10px;
+  min-width: 0;
+}
+.v512-listen-grid .karaoke-card {
+  grid-area: karaoke;
+}
+.listen-transport-card {
+  grid-area: transport;
+}
+.listen-secondary-card {
+  grid-area: secondary;
+}
+.art-caption-overlay {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  padding: 26px 10px 8px;
+  background: linear-gradient(180deg, rgba(8,12,20,0) 0%, rgba(8,12,20,0.86) 55%, rgba(8,12,20,0.96) 100%);
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.art-caption-overlay h2 {
+  margin: 0;
+  font-size: 14px;
+  line-height: 1.25;
+  color: #f8fafc;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.art-caption-overlay .voice-chip {
+  position: static;
+  align-self: flex-start;
+  padding: 2px 8px;
+  font-size: 11px;
+}
+.pwa-prefetch-badge, .pwa-prefetch-pill-inline {
+  padding: 3px 8px;
+  border-radius: 999px;
+  background: rgba(16, 185, 129, 0.22);
+  color: #6ee7b7;
+  border: 1px solid rgba(16, 185, 129, 0.5);
+  font-size: 11px;
+  font-weight: 700;
+  white-space: nowrap;
+}
+.pwa-prefetch-badge {
+  position: absolute;
+  top: 8px;
+  left: 8px;
+  backdrop-filter: blur(6px);
+}
+.pwa-more-controls {
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: rgba(255,255,255,0.02);
+  padding: 8px 10px;
+}
+.pwa-more-controls summary {
+  cursor: pointer;
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--accent);
+  list-style: none;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+.pwa-more-controls summary::-webkit-details-marker { display: none; }
+.pwa-more-controls-body {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin-top: 10px;
+}
+.pwa-fidelity-below {
+  margin-top: 8px;
+  padding-top: 8px;
+  border-top: 1px solid rgba(255,255,255,0.08);
+}
+
+/* iPhone & Mobile Single-Screen Layout: Image directly touches Reading Text, Transport below, Speed/EQ/Rating tucked beneath! */
+@media (max-width: 860px) {
+  .v512-listen-grid {
+    grid-template-columns: 1fr;
+    grid-template-areas:
+      "stage"
+      "karaoke"
+      "transport"
+      "secondary";
+    padding: 6px 8px 82px;
+    gap: 8px;
+  }
+  .listen-stage-card {
+    padding: 0;
+    border-radius: 12px;
+    overflow: hidden;
+  }
+  .listen-stage-card .art-wrap {
+    aspect-ratio: 16 / 10;
+    max-height: 215px;
+    width: 100%;
+    border-radius: 0;
+  }
+  .v512-listen-grid .karaoke-card {
+    padding: 8px 10px;
+    gap: 6px;
+    border-radius: 12px;
+  }
+  .v512-listen-grid .karaoke-head {
+    padding-bottom: 6px;
+    font-size: 12.5px;
+  }
+  .v512-listen-grid .karaoke-list {
+    max-height: 215px;
+    min-height: 150px;
+    gap: 4px;
+  }
+  .v512-listen-grid .k-line {
+    padding: 6px 8px;
+    font-size: 14.5px;
+    line-height: 1.5;
+    font-family: var(--read-family);
+  }
+  .listen-transport-card {
+    padding: 8px 12px;
+    gap: 6px;
+    border-radius: 12px;
+  }
+  .listen-transport-card .controls-row {
+    gap: 12px;
+  }
+  .listen-transport-card .transport-btn {
+    min-width: 46px;
+    min-height: 40px;
+    font-size: 13px;
+  }
+  .listen-transport-card .transport-btn.play {
+    width: 50px;
+    height: 50px;
+    font-size: 18px;
+  }
+  .listen-secondary-card {
+    padding: 8px 10px;
+    gap: 8px;
+  }
+  /* Compact iPhone Cinema so Artwork + Story Sentences sit tightly together in 1 viewport */
+  .cinema-bar {
+    padding: 6px 8px;
+    gap: 6px;
+    flex-wrap: wrap;
+  }
+  .cinema-bar strong {
+    font-size: 13px;
+    max-width: 100%;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .cinema-bar .btn-sm {
+    min-height: 32px;
+    padding: 4px 8px;
+    font-size: 11.5px;
+  }
+  .cinema-frame {
+    flex: 0 0 auto;
+    padding: 6px 6px 4px;
+    gap: 6px;
+  }
+  .cinema-frame img, .cinema-frame .pwa-depth-canvas {
+    max-height: 34vh;
+    width: auto;
+  }
+  .cinema-arrow {
+    min-width: 34px;
+    min-height: 42px;
+    font-size: 20px;
+  }
+  .cinema-sub {
+    padding: 8px 12px 74px;
+  }
+  .cinema-sub p {
+    font-size: 15.5px;
+    line-height: 1.5;
+  }
+  .pwa-sub-top.compact {
+    margin-bottom: 4px;
+  }
+  .pwa-fidelity-below .btn-sm {
+    min-height: 34px;
+    padding: 4px 8px;
+    font-size: 11.5px;
+  }
+}
