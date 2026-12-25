@@ -53,7 +53,8 @@
     var st = document.createElement("style");
     st.id = "v50-pwa-css";
     st.textContent = [
-      "#v50-pwa-open-btn{position:fixed;left:14px;bottom:74px;z-index:9989;background:linear-gradient(135deg,#10b981,#047857);color:#fff;border:none;border-radius:999px;padding:10px 14px;font-weight:700;font-size:12.5px;box-shadow:0 6px 18px rgba(0,0,0,.35);cursor:pointer;}",
+      "#v50-pwa-open-btn{background:linear-gradient(135deg,#10b981,#047857);color:#fff;border:none;border-radius:999px;padding:6px 11px;font-weight:700;font-size:12px;cursor:pointer;white-space:nowrap;height:34px;display:inline-flex;align-items:center;gap:4px;}",
+      "@media(max-width:680px){#v50-pwa-open-btn{padding:5px 8px;font-size:11.5px;height:32px;}}",
       "#v50-pwa-modal-bg{position:fixed;inset:0;background:rgba(2,6,23,.86);z-index:10010;display:none;justify-content:center;align-items:flex-start;overflow-y:auto;padding:16px 10px 84px;}",
       "#v50-pwa-modal{width:100%;max-width:680px;background:#0f172a;border:1.5px solid #334155;border-radius:16px;color:#f8fafc;padding:16px;font-family:system-ui,sans-serif;}",
       ".v50p-chips{display:flex;flex-wrap:wrap;gap:6px;margin:6px 0 10px;}",
@@ -174,12 +175,15 @@
     var btn = document.createElement("button");
     btn.id = "v50-pwa-open-btn";
     btn.type = "button";
-    btn.textContent = "🎙️ Chấm giọng 100đ";
+    btn.textContent = "🎙️ 100đ";
+    btn.title = "Chấm điểm giọng 0–100đ · 12 kiểu nhân vật · 16 màu giọng";
     btn.onclick = function () {
       document.getElementById("v50-pwa-modal-bg").style.display = "flex";
       populateVoiceSelect();
     };
-    document.body.appendChild(btn);
+    var actHost = document.querySelector(".pwa-actions");
+    if (actHost) actHost.insertBefore(btn, actHost.firstChild);
+    else document.body.appendChild(btn);
 
     var bg = document.createElement("div");
     bg.id = "v50-pwa-modal-bg";

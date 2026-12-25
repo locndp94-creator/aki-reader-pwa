@@ -9,9 +9,9 @@
     var st = document.createElement("style");
     st.id = "aki-v484-style";
     st.textContent = [
-      "#aki-v484-unified-sync-btn{position:fixed;right:12px;bottom:68px;z-index:9990;background:linear-gradient(135deg,#f59e0b,#d97706);color:#111827;border:none;border-radius:999px;padding:8px 14px;font-weight:700;font-size:12.5px;box-shadow:0 6px 18px rgba(0,0,0,.38);cursor:pointer;display:flex;align-items:center;gap:6px;opacity:.96;}",
+      "#aki-v484-unified-sync-btn{background:linear-gradient(135deg,#f59e0b,#d97706);color:#111827;border:none;border-radius:999px;padding:6px 12px;font-weight:700;font-size:12px;cursor:pointer;display:inline-flex;align-items:center;gap:5px;white-space:nowrap;height:34px;}",
       "#aki-v484-unified-sync-btn:disabled{opacity:.72;cursor:wait;}",
-      "@media(max-width:680px){#aki-v484-unified-sync-btn{right:10px;bottom:62px;padding:7px 12px;font-size:12px;}}",
+      "@media(max-width:680px){#aki-v484-unified-sync-btn{padding:5px 9px;font-size:11.5px;height:32px;}}",
       ".aki-v484-rt-box{margin-top:8px;padding:10px 12px;border-radius:10px;background:rgba(15,23,42,.85);border:1px solid rgba(245,158,11,.35);font-size:12px;line-height:1.45;color:#e2e8f0;white-space:pre-wrap;word-break:break-word;}"
     ].join("\n");
     document.head.appendChild(st);
@@ -53,7 +53,9 @@
         btn.innerHTML = "<span>🔄</span><span>Đồng bộ</span>";
       }, 2800);
     });
-    document.body.appendChild(btn);
+    var host = document.querySelector(".pwa-actions");
+    if (host) host.insertBefore(btn, host.firstChild);
+    else document.body.appendChild(btn);
   }
 
   function init() {
