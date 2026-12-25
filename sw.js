@@ -1,5 +1,5 @@
-/* AKI Reader V49.1 Cloud PWA Service Worker */
-const SHELL_CACHE = "aki-pwa-shell-v491-ladder";
+/* AKI Reader V50.0 Cloud PWA Service Worker */
+const SHELL_CACHE = "aki-pwa-shell-v50-bible-voice";
 const SHELL_ASSETS = [
   "./",
   "./index.html",
@@ -22,6 +22,7 @@ const SHELL_ASSETS = [
   "./v48_remote_pwa.js",
   "./v48_codex_studio_pwa.js",
   "./v484_realtime_sync_ui.js",
+  "./v50_pwa.js",
   "./styles_catalog_50.json",
   "./dict_compact.json",
   "./ambient/rain.m4a",
