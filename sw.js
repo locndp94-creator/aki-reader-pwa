@@ -1,5 +1,5 @@
 /* AKI Reader V50.0 Cloud PWA Service Worker */
-const SHELL_CACHE = "aki-pwa-shell-v50-bible-voice";
+const SHELL_CACHE = "aki-pwa-shell-v50-1-story-max";
 const SHELL_ASSETS = [
   "./",
   "./index.html",

@@ -488,26 +488,27 @@
                   <option value="AUTO" selected>AUTO · Qwen4 Tự Chọn</option>
                 </select>
               </label>
-              <label style="display:flex;flex-direction:column;gap:4px;font-size:12.5px">Số khung tranh / chương
+              <label style="display:flex;flex-direction:column;gap:4px;font-size:12.5px">Số khung tranh / chương (V50 Động)
                 <select id="v48-rem-panels" class="pwa-select">
-                  <option value="4">4 tranh (Nhanh · ~2p/ch)</option>
-                  <option value="6" selected>6 tranh (Mặc định · ~3p/ch)</option>
-                  <option value="8">8 tranh (Chi tiết · ~4p/ch)</option>
-                  <option value="12">12 tranh (Rất chi tiết · ~6p/ch)</option>
-                  <option value="20">20 tranh (Siêu dài · ~10p/ch)</option>
-                  <option value="30">30 tranh (Phim dài · ~15p/ch)</option>
+                  <option value="0" selected>🤖 Tự động theo diễn biến cốt truyện (Không chốt số · Cao nhất)</option>
+                  <option value="6">6 tranh (Cố định)</option>
+                  <option value="8">8 tranh (Chi tiết)</option>
+                  <option value="12">12 tranh (Rất chi tiết)</option>
+                  <option value="20">20 tranh (Siêu dài)</option>
+                  <option value="30">30 tranh (Phim dài)</option>
                 </select>
               </label>
-              <label style="display:flex;flex-direction:column;gap:4px;font-size:12.5px">Tỷ lệ khung hình Ming HQ
+              <label style="display:flex;flex-direction:column;gap:4px;font-size:12.5px">Tỷ lệ &amp; Độ phân giải (Vivo Pad 3 Pro)
                 <select id="v48-rem-aspect" class="pwa-select">
-                  <option value="16:10" selected>16:10 Cinema (1024×640)</option>
-                  <option value="1:1">1:1 Vuông (1024×1024)</option>
-                  <option value="9:16">9:16 Dọc Mobile (768×1344)</option>
+                  <option value="3:2" selected>📱 3:2 · 1152×768 (Chuẩn Vivo Pad 3 Pro sắc nét)</option>
+                  <option value="16:10">16:10 · 1280×800 Cinema</option>
+                  <option value="1:1">1:1 · 1024×1024 Vuông</option>
+                  <option value="9:16">9:16 · 768×1280 Dọc Mobile</option>
                 </select>
               </label>
-              <label style="display:flex;flex-direction:column;gap:4px;font-size:12.5px">Động cơ Giọng đọc &amp; Phân vai
+              <label style="display:flex;flex-direction:column;gap:4px;font-size:12.5px">Động cơ Giọng đọc &amp; Phân vai (Cao nhất)
                 <select id="v48-rem-voice-select" class="pwa-select">
-                  <option value="voiceforge_v47_drama" selected>Voice Forge Đa Giọng V47 (Tier S + Qwen4)</option>
+                  <option value="voiceforge_v47_drama" selected>💎 Piper Ngọc Ngạn + Voice Forge Đa Giọng V50 (100đ + Tier S)</option>
                   <option value="hybrid_piper_vf">Hybrid Piper Ngọc Ngạn + Voice Forge</option>
                   <option value="piper_fast">Piper Ngọc Ngạn (Đơn giọng siêu nhanh)</option>
                 </select>
@@ -515,10 +516,11 @@
             </div>
             <div class="v48-opt-checks">
               <label><input type="checkbox" id="v48-opt-depth" checked> 🌊 Depth 2.5D Parallax</label>
-              <label><input type="checkbox" id="v48-opt-vlm" checked> 👁 Auto-QC VLM (qwen3-vl)</label>
+              <label><input type="checkbox" id="v48-opt-vlm" checked> 👁 Dual VLM Identity QC</label>
               <label><input type="checkbox" id="v48-opt-inner-dsp" checked> 🎧 Hiệu ứng Nội tâm DSP</label>
               <label><input type="checkbox" id="v48-opt-taste" checked> 🧠 Áp dụng Gu Cá Nhân</label>
               <label><input type="checkbox" id="v48-opt-fullch" checked> 📖 Render 100% toàn văn</label>
+              <label><input type="checkbox" id="v48-opt-skipdone" checked> 🛡 Bỏ qua chương đã render</label>
             </div>
             <p class="muted" id="v48-rem-estimate" style="font-size:12px;margin-top:6px"></p>
             <div id="v48-rem-immutable-warn" class="pwa-conflict-pill" style="margin-top:8px" hidden></div>

@@ -636,8 +636,9 @@
         return;
       }
       const styleId = (window.V48StudioParity && window.V48StudioParity.selectedStyleId) || document.getElementById("v48-rem-style-select")?.value || "AUTO";
-      const maxPanels = Number(document.getElementById("v48-rem-panels")?.value || 6);
-      const aspectRatio = document.getElementById("v48-rem-aspect")?.value || "16:10";
+      const rawPanelsVal = document.getElementById("v48-rem-panels")?.value;
+      const maxPanels = (rawPanelsVal === undefined || rawPanelsVal === "") ? 0 : Number(rawPanelsVal);
+      const aspectRatio = document.getElementById("v48-rem-aspect")?.value || "3:2";
       const voiceMode = document.getElementById("v48-rem-voice-select")?.value || "voiceforge_v47_drama";
       await this.enqueueCommand("RENDER_CHAPTERS", {
         book_id: bookId,
@@ -648,6 +649,7 @@
         panel_count: maxPanels,
         aspect_ratio: aspectRatio,
         voice_mode: voiceMode,
+        skip_already_rendered: document.getElementById("v48-opt-skipdone") ? document.getElementById("v48-opt-skipdone").checked : true,
         enable_depth: document.getElementById("v48-opt-depth") ? document.getElementById("v48-opt-depth").checked : true,
         include_depth: document.getElementById("v48-opt-depth") ? document.getElementById("v48-opt-depth").checked : true,
         enable_vlm_qc: document.getElementById("v48-opt-vlm") ? document.getElementById("v48-opt-vlm").checked : true,
@@ -817,8 +819,9 @@
           if (!confirmLarge) return;
         }
         const styleId = (window.V48StudioParity && window.V48StudioParity.selectedStyleId) || document.getElementById("v48-rem-style-select")?.value || "AUTO";
-        const maxPanels = Number(document.getElementById("v48-rem-panels")?.value || 6);
-        const aspectRatio = document.getElementById("v48-rem-aspect")?.value || "16:10";
+        const rawPanelsVal = document.getElementById("v48-rem-panels")?.value;
+        const maxPanels = (rawPanelsVal === undefined || rawPanelsVal === "") ? 0 : Number(rawPanelsVal);
+        const aspectRatio = document.getElementById("v48-rem-aspect")?.value || "3:2";
         const voiceMode = document.getElementById("v48-rem-voice-select")?.value || "voiceforge_v47_drama";
         this.enqueueCommand("RENDER_CHAPTERS", {
           book_id: bookId,
@@ -830,6 +833,7 @@
           panel_count: maxPanels,
           aspect_ratio: aspectRatio,
           voice_mode: voiceMode,
+          skip_already_rendered: document.getElementById("v48-opt-skipdone") ? document.getElementById("v48-opt-skipdone").checked : true,
           enable_depth: document.getElementById("v48-opt-depth") ? document.getElementById("v48-opt-depth").checked : true,
           include_depth: document.getElementById("v48-opt-depth") ? document.getElementById("v48-opt-depth").checked : true,
           enable_vlm_qc: document.getElementById("v48-opt-vlm") ? document.getElementById("v48-opt-vlm").checked : true,

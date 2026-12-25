@@ -257,17 +257,20 @@
     },
 
     updateRenderEstimate() {
-      const s = Number(document.getElementById("v48-rem-ch-start")?.value || 2501);
+      const s = Number(document.getElementById("v48-rem-ch-start")?.value || 2517);
       const e = Number(document.getElementById("v48-rem-ch-end")?.value || s);
-      const panels = Number(document.getElementById("v48-rem-panels")?.value || 6);
+      const rawP = document.getElementById("v48-rem-panels")?.value;
+      const panels = (rawP === undefined || rawP === "") ? 0 : Number(rawP);
       const voice = document.getElementById("v48-rem-voice-select")?.value || "voiceforge_v47_drama";
-      const chCount = Math.max(1, Math.min(30, Math.abs(e - s) + 1));
-      const secPerPanel = 18;
-      const audioSec = voice === "piper_fast" ? 20 : 95;
-      const totalMin = Math.max(1, Math.round((chCount * (panels * secPerPanel + audioSec)) / 60));
+      const chCount = Math.max(1, Math.min(200, Math.abs(e - s) + 1));
+      const estPanels = panels === 0 ? 12 : panels;
+      const secPerPanel = 8;
+      const audioSec = voice === "piper_fast" ? 20 : 90;
+      const totalMin = Math.max(1, Math.round((chCount * (estPanels * secPerPanel + audioSec)) / 60));
       const el = document.getElementById("v48-rem-estimate");
       if (el) {
-        el.textContent = `⏱ Dự kiến trên RTX 4070 Ti SUPER: ${chCount} chương × ${panels} tranh Ming HQ ≈ ~${totalMin} phút (tự đẩy Drive 5TB ngay sau từng chương xong).`;
+        const pDesc = panels === 0 ? "Tự động theo cốt truyện (~8–18 tranh/ch)" : `${panels} tranh/ch`;
+        el.textContent = `⏱ Dự kiến V50 Cao Nhất (RTX 4070 Ti SUPER · 1152×768 3:2): ${chCount} chương × ${pDesc} ≈ ~${totalMin} phút (tự bỏ qua chương đã render & đẩy Drive 5TB ngay khi xong).`;
       }
     },
 
