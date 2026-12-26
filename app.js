@@ -611,7 +611,7 @@
         }
         const sub = document.getElementById("pwa-hero-sub");
         if (sub && this.cfg.clientId) {
-          sub.textContent = `Đã cấu hình sẵn Google Drive (${this.cfg.deviceName}) · Đọc toàn bộ sách chữ (.akibook), Media (.akichap) & Gói bỏ túi 60p (.akisession).`;
+          sub.textContent = `Đã cấu hình sẵn Google Drive (${this.cfg.deviceName}) · Đọc toàn bộ sách chữ (.akibook), Media (.akichap) & Gói bỏ túi 6 chương (~100p · .akisession).`;
         }
       } catch (_) {}
     },
@@ -2166,7 +2166,7 @@
           grid.innerHTML = "";
           const em = document.createElement("div");
           em.className = "muted";
-          em.textContent = "Bấm \"☁ Kết nối Google Drive\" để tải thư viện sách chữ + 31 chương Media, hoặc \"📂 Mở tệp .akichap\" trực tiếp.";
+          em.textContent = "Bấm \"☁ Kết nối Google Drive\" để tải thư viện sách chữ + 94 chương Media & 16 Gói bỏ túi 6 chương, hoặc \"📂 Mở tệp .akichap\" trực tiếp.";
           grid.appendChild(em);
         }
       }
