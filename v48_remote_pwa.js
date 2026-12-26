@@ -645,6 +645,7 @@
         book_title: bookTitle,
         chapters: [chNum],
         style_id: styleId,
+        style_mix: this.getCustomStyleMix ? this.getCustomStyleMix() : [],
         max_panels: maxPanels,
         panel_count: maxPanels,
         aspect_ratio: aspectRatio,
@@ -829,6 +830,7 @@
           chapters: chs,
           confirm_large_batch: confirmLarge,
           style_id: styleId,
+          style_mix: this.getCustomStyleMix ? this.getCustomStyleMix() : [],
           max_panels: maxPanels,
           panel_count: maxPanels,
           aspect_ratio: aspectRatio,
@@ -855,6 +857,129 @@
           this.startPolling();
         });
       });
+
+      this.initStyleMixBuilder();
+    },
+
+    styleMixRows: [
+      { style_id: "S11_INDIE_25D_BACK_TO_THE_DAWN", pct: 50 },
+      { style_id: "S10_INDIE_HD2D_OCTOPATH_WUXIA", pct: 22 },
+      { style_id: "AUTO_3D_ADAPTIVE", pct: 28 },
+    ],
+
+    getCustomStyleMix() {
+      const cb = document.getElementById("v53-pwa-mix-on");
+      if (cb && !cb.checked) return [];
+      return (this.styleMixRows || [])
+        .filter((r) => r && r.style_id && Number(r.pct) > 0)
+        .map((r) => ({ style_id: r.style_id, pct: Number(r.pct) }));
+    },
+
+    renderStyleMixRows() {
+      const box = document.getElementById("v53-pwa-mix-rows");
+      const totEl = document.getElementById("v53-pwa-mix-total");
+      const cb = document.getElementById("v53-pwa-mix-on");
+      if (!box) return;
+      const enabled = !cb || cb.checked;
+      box.style.display = enabled ? "flex" : "none";
+      const opts = [
+        { id: "S11_INDIE_25D_BACK_TO_THE_DAWN", label: "⭐ 2.5D Back To The Dawn (Pixel Sắc Nét)" },
+        { id: "S10_INDIE_HD2D_OCTOPATH_WUXIA", label: "🎮 2D Octopath / Dật Kiếm Phong Vân Quyết" },
+        { id: "AUTO_3D_ADAPTIVE", label: "🎬 3D Trưởng Thành Tự Động (Pastel / Vụ Sơn / UE5 / Noir / Dark)" },
+        { id: "S16_INDIE_TREE_OF_SAVIOR_PAINTERLY", label: "🌸 3D Cổ Tích Sơn Dầu Pastel (Tree of Savior)" },
+        { id: "S02_FOG_HILL_BRUSH_ACTION", label: "🔥 3D Donghua Nét Cọ Bùng Nổ (Vụ Sơn Ngũ Hành)" },
+        { id: "S21_AAA_UE5_WUXIA_PHOTOREAL", label: "🏔 3D UE5 Wuxia Trưởng Thành" },
+        { id: "S22_AAA_PHANTOM_BLADE_NOIR", label: "🌧 3D Phantom Blade Noir Đêm Mưa" },
+        { id: "S24_AAA_ARCANE_PAINTERLY", label: "🖌 3D Blue Eye / Arcane Painterly" },
+        { id: "S27_AAA_SOULSLIKE_DARK_XIANXIA", label: "⚔ 3D Dark Fantasy U Tối" },
+      ];
+      const catStyles = (window.V48StudioParity && window.V48StudioParity.styles) || [];
+      catStyles.forEach((s) => {
+        if (s && s.id && !opts.some((o) => o.id === s.id)) {
+          opts.push({ id: s.id, label: `${s.code || ""} · ${s.name_vi || s.id}` });
+        }
+      });
+      const sum = this.styleMixRows.reduce((a, r) => a + (Number(r.pct) || 0), 0);
+      if (totEl) {
+        totEl.textContent = enabled ? `Tổng: ${sum}% (tự chuẩn hóa 100%)` : "Đang dùng 1 phong cách đơn";
+        totEl.style.color = enabled && sum === 100 ? "#6ee7b7" : "#fbbf24";
+      }
+      box.innerHTML = this.styleMixRows
+        .map((row, idx) => {
+          const sel = opts
+            .map((o) => `<option value="${esc(o.id)}"${o.id === row.style_id ? " selected" : ""}>${esc(o.label)}</option>`)
+            .join("");
+          return `<div style="display:flex;gap:6px;align-items:center">
+            <select class="pwa-select" data-v53-mix-sel="${idx}" style="flex:1;min-width:0;font-size:12px">${sel}</select>
+            <input type="number" class="pwa-input" data-v53-mix-pct="${idx}" min="5" max="100" step="5" value="${Number(row.pct) || 0}" style="width:68px;text-align:center;font-size:12px">
+            <span style="font-size:12px">%</span>
+            <button type="button" class="btn btn-secondary btn-sm" data-v53-mix-del="${idx}">✕</button>
+          </div>`;
+        })
+        .join("");
+      box.querySelectorAll("[data-v53-mix-sel]").forEach((el) => {
+        el.addEventListener("change", () => {
+          this.styleMixRows[Number(el.getAttribute("data-v53-mix-sel"))].style_id = el.value;
+          try { localStorage.setItem("aki_v53_style_mix", JSON.stringify(this.styleMixRows)); } catch (_) {}
+        });
+      });
+      box.querySelectorAll("[data-v53-mix-pct]").forEach((el) => {
+        el.addEventListener("input", () => {
+          this.styleMixRows[Number(el.getAttribute("data-v53-mix-pct"))].pct = Math.max(0, Math.min(100, Number(el.value) || 0));
+          const s2 = this.styleMixRows.reduce((a, r) => a + (Number(r.pct) || 0), 0);
+          if (totEl) { totEl.textContent = `Tổng: ${s2}% (tự chuẩn hóa 100%)`; totEl.style.color = s2 === 100 ? "#6ee7b7" : "#fbbf24"; }
+          try { localStorage.setItem("aki_v53_style_mix", JSON.stringify(this.styleMixRows)); } catch (_) {}
+        });
+      });
+      box.querySelectorAll("[data-v53-mix-del]").forEach((el) => {
+        el.addEventListener("click", () => {
+          if (this.styleMixRows.length > 1) {
+            this.styleMixRows.splice(Number(el.getAttribute("data-v53-mix-del")), 1);
+            this.renderStyleMixRows();
+          }
+        });
+      });
+    },
+
+    initStyleMixBuilder() {
+      try {
+        const saved = JSON.parse(localStorage.getItem("aki_v53_style_mix") || "null");
+        if (Array.isArray(saved) && saved.length) this.styleMixRows = saved;
+      } catch (_) {}
+      const cb = document.getElementById("v53-pwa-mix-on");
+      cb?.addEventListener("change", () => this.renderStyleMixRows());
+      document.getElementById("btn-v53-mix-default")?.addEventListener("click", () => {
+        if (cb) cb.checked = true;
+        this.styleMixRows = [
+          { style_id: "S11_INDIE_25D_BACK_TO_THE_DAWN", pct: 50 },
+          { style_id: "S10_INDIE_HD2D_OCTOPATH_WUXIA", pct: 22 },
+          { style_id: "AUTO_3D_ADAPTIVE", pct: 28 },
+        ];
+        this.renderStyleMixRows();
+      });
+      document.getElementById("btn-v53-mix-pixel")?.addEventListener("click", () => {
+        if (cb) cb.checked = true;
+        this.styleMixRows = [
+          { style_id: "S11_INDIE_25D_BACK_TO_THE_DAWN", pct: 70 },
+          { style_id: "S10_INDIE_HD2D_OCTOPATH_WUXIA", pct: 30 },
+        ];
+        this.renderStyleMixRows();
+      });
+      document.getElementById("btn-v53-mix-action")?.addEventListener("click", () => {
+        if (cb) cb.checked = true;
+        this.styleMixRows = [
+          { style_id: "S11_INDIE_25D_BACK_TO_THE_DAWN", pct: 50 },
+          { style_id: "S02_FOG_HILL_BRUSH_ACTION", pct: 30 },
+          { style_id: "S16_INDIE_TREE_OF_SAVIOR_PAINTERLY", pct: 20 },
+        ];
+        this.renderStyleMixRows();
+      });
+      document.getElementById("btn-v53-mix-add")?.addEventListener("click", () => {
+        if (cb) cb.checked = true;
+        this.styleMixRows.push({ style_id: "S22_AAA_PHANTOM_BLADE_NOIR", pct: 15 });
+        this.renderStyleMixRows();
+      });
+      this.renderStyleMixRows();
     },
 
     init() {

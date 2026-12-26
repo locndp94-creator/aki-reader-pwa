@@ -1,5 +1,5 @@
-/* AKI Reader V52.1 Cloud PWA Service Worker */
-const SHELL_CACHE = "aki-pwa-shell-v52-1-clean-topbar-zero-overlap";
+/* AKI Reader V53.0 Cloud PWA Service Worker */
+const SHELL_CACHE = "aki-pwa-shell-v53-0-custom-style-mix-syncv3";
 const SHELL_ASSETS = [
   "./",
   "./index.html",

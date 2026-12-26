@@ -3649,6 +3649,14 @@
           }
           if (gr.ok) remoteDoc = await gr.json();
         }
+        // ADR-V52 Sync V3 > 90-day offline client reconciliation check
+        try {
+          const locTs = Date.parse(this.progressDoc?.updated_at || "") || 0;
+          const remTs = Date.parse(remoteDoc?.updated_at || "") || 0;
+          if (locTs > 0 && remTs > 0 && (remTs - locTs) > TOMBSTONE_TTL_MS) {
+            this.toast("⚠ Thiết bị offline > 90 ngày: đã ưu tiên đối soát dữ liệu & mục đã xóa từ Google Drive 5TB.");
+          }
+        } catch (_) {}
         const merged = mergeProgressDocs(this.progressDoc, remoteDoc);
         this.progressDoc = merged;
         this.saveLocalProgress();
