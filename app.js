@@ -653,6 +653,9 @@
     saveLocalProgress() {
       localStorage.setItem("aki_pwa_progress", JSON.stringify(this.progressDoc));
     },
+    saveProgressLocal() {
+      return this.saveLocalProgress();
+    },
 
     applyTheme(th) {
       const t = THEMES.includes(th) ? th : "dark";
