@@ -117,9 +117,13 @@
           }
         }
       } catch (_) {
-        // On GitHub Pages static origin, /api/auth/health is 404 — silently stay on GIS fallback + show Migration Export!
+        // On GitHub Pages static origin, /api/auth/health is 404 — silently stay on GIS fallback + show Migration Banner!
         if (stEl) {
           stEl.textContent = "ℹ Đang chạy trên origin tĩnh (GIS Fallback). Dùng nút Xuất gói di chuyển bên dưới để chuyển mượt sang Cloudflare Same-Origin.";
+        }
+        if (window.location.hostname === "locndp94-creator.github.io") {
+          const ban = document.getElementById("pwa-legacy-origin-banner");
+          if (ban) ban.hidden = false;
         }
       }
     },

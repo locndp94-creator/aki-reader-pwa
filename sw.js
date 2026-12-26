@@ -1,5 +1,5 @@
-/* AKI Reader V54.0 Cloud PWA Service Worker */
-const SHELL_CACHE = "aki-pwa-shell-v54-0d-complete";
+/* AKI Reader V54.0E Cloud PWA Service Worker */
+const SHELL_CACHE = "aki-pwa-shell-v54-0e-mobile-polish";
 const SHELL_ASSETS = [
   "./",
   "./index.html",

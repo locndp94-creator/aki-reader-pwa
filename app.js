@@ -696,6 +696,42 @@
         const ch = (saved && (saved.read_chapter || saved.chapter_number)) || 1;
         this.openReadChapter(this.getActiveBookId(), ch).catch(() => {});
       }
+      if ((tab === "listen" || tab === "cinema") && !this.activeUnpacked && !this._autoResumingMedia) {
+        this.autoLoadLastOfflineMediaChapter(tab).catch(() => {});
+      }
+    },
+
+    async autoLoadLastOfflineMediaChapter(targetTab) {
+      if (this._autoResumingMedia || this.activeUnpacked) return;
+      if (!this.libraryIndex || !Array.isArray(this.libraryIndex.books)) return;
+      this._autoResumingMedia = true;
+      try {
+        const bid = this.getActiveBookId();
+        const book = this.libraryIndex.books.find((b) => b.book_id === bid) || this.libraryIndex.books[0];
+        if (!book || !Array.isArray(book.chapters) || !book.chapters.length) return;
+        const saved = this.progressDoc && this.progressDoc.books && this.progressDoc.books[book.book_id];
+        const savedChNum = saved ? Number(saved.chapter_number || 0) : 0;
+        // Prefer saved listening chapter if cached offline in OPFS, else first OPFS-cached chapter of this book
+        const ordered = [];
+        if (savedChNum) {
+          const hit = book.chapters.find((c) => Number(c.chapter_number) === savedChNum);
+          if (hit) ordered.push(hit);
+        }
+        for (const c of book.chapters) {
+          if (!ordered.includes(c)) ordered.push(c);
+        }
+        for (const ch of ordered) {
+          const key = `./_offline/${book.book_id}/ch_${ch.chapter_number}.akichap`;
+          const hit = await window.AkiZipReader.openFromOpfs(key, "");
+          if (hit) {
+            hit.revokeAll();
+            await this.openAkiChap(book, ch, targetTab);
+            return;
+          }
+        }
+      } finally {
+        this._autoResumingMedia = false;
+      }
     },
 
     getOpfsProtectedKeys(book, ch) {
@@ -734,6 +770,23 @@
         if (el) el.addEventListener(id === "pwa-aud-search" ? "input" : "change", () => this.renderVoiceAuditionArena());
       });
       document.getElementById("btn-opfs-prune-old")?.addEventListener("click", () => this.pruneCompletedOpfsChapters(3));
+      // V54.0E: Mobile collapsible Read & Cinema toolbars
+      document.getElementById("btn-pwa-read-tools-toggle")?.addEventListener("click", (ev) => {
+        const bar = document.getElementById("pwa-reader-toolbar");
+        if (!bar) return;
+        const on = bar.classList.toggle("is-tools-open");
+        ev.currentTarget.setAttribute("aria-expanded", on ? "true" : "false");
+        ev.currentTarget.classList.toggle("is-active", on);
+      });
+      document.getElementById("btn-pwa-to-listen-quick")?.addEventListener("click", () => this.switchTab("listen"));
+      document.getElementById("btn-pwa-to-cinema-quick")?.addEventListener("click", () => this.switchTab("cinema"));
+      document.getElementById("btn-pwa-cinema-tools-toggle")?.addEventListener("click", (ev) => {
+        const bar = document.getElementById("pwa-cinema-bar");
+        if (!bar) return;
+        const on = bar.classList.toggle("is-tools-open");
+        ev.currentTarget.setAttribute("aria-expanded", on ? "true" : "false");
+        ev.currentTarget.classList.toggle("is-active", on);
+      });
       // V54.0D [M10]: Mobile More Sheet (Giọng / Điều khiển PC / Drive / Gói bỏ túi)
       const toggleMobMore = (open) => {
         const sh = document.getElementById("pwa-mob-more-sheet");

@@ -247,6 +247,136 @@ body.pwa-zen .read-progress-track { top: 0; }
   background: rgba(232, 185, 105, 0.14);
 }
 
+/* === V54.0E: Real-iPhone Visual Polish (Zero-Clip Topbar · 1-Row Read/Cinema Bar · Clean Stage Header · Inline Spoiler Pill) === */
+.reader-toolbar-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  flex: 1 1 220px;
+}
+.reader-title-ellipsis,
+.cinema-title-ellipsis {
+  flex: 1;
+  min-width: 0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-size: 14px;
+}
+.reader-mobile-quick {
+  display: none;
+  align-items: center;
+  gap: 5px;
+  flex-shrink: 0;
+}
+.cinema-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.cinema-bar-primary {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  flex: 1 1 260px;
+}
+.cinema-counter-pill {
+  font-size: 12px;
+  color: var(--muted);
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+.cinema-more-btn { display: none; }
+.settings-card label.pwa-spoiler-optin-label {
+  display: inline-flex !important;
+  flex-direction: row !important;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 10px;
+  border-radius: 999px;
+  border: 1px solid var(--border);
+  background: rgba(255, 255, 255, 0.03);
+  font-size: 12.5px;
+  cursor: pointer;
+  width: fit-content;
+}
+.settings-card label.pwa-spoiler-optin-label input[type="checkbox"] {
+  width: 16px;
+  height: 16px;
+  margin: 0;
+  accent-color: var(--accent);
+}
+@media (max-width: 768px) {
+  #btn-pwa-shortcuts { display: none !important; }
+  .pwa-topbar {
+    padding: 7px 8px;
+    gap: 6px;
+  }
+  .pwa-brand { gap: 5px; min-width: 0; }
+  .pwa-actions {
+    display: flex;
+    align-items: center;
+    gap: 5px;
+    flex-shrink: 0;
+  }
+  .icon-btn { width: 34px; height: 34px; font-size: 15px; border-radius: 999px; }
+  #pwa-net-pill { display: none; }
+  .reader-toolbar { padding: 8px 10px; gap: 6px; }
+  .reader-mobile-quick { display: inline-flex; }
+  .reader-toolbar .toolbar-right {
+    display: none;
+    width: 100%;
+    padding-top: 8px;
+    border-top: 1px solid var(--border);
+  }
+  .reader-toolbar.is-tools-open .toolbar-right {
+    display: flex;
+  }
+  .cinema-more-btn { display: inline-flex; }
+  .cinema-bar { padding: 8px 10px; }
+  .cinema-bar .cinema-bar-extra {
+    display: none;
+    width: 100%;
+    padding-top: 6px;
+    border-top: 1px solid rgba(255, 255, 255, 0.08);
+  }
+  .cinema-bar.is-tools-open .cinema-bar-extra {
+    display: flex;
+  }
+  .prose-wrap { padding: 14px 14px 92px; }
+}
+@media (max-width: 520px) {
+  .brand-text { font-size: 0; line-height: 1; }
+  .brand-text small { font-size: 11px; font-weight: 800; }
+  .v48-pc-pill { padding: 4px 7px !important; font-size: 11px !important; max-width: 96px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  #aki-v484-unified-sync-btn { padding: 5px 8px !important; font-size: 11px !important; }
+  #v50-pwa-open-btn { padding: 5px 7px !important; font-size: 11px !important; }
+  .listen-stage-header {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 5px;
+    padding: 7px 9px;
+  }
+  .listen-stage-titles {
+    flex: none;
+    width: 100%;
+    justify-content: space-between;
+  }
+  .listen-stage-titles h2 {
+    flex: 1;
+    min-width: 0;
+    font-size: 13.5px;
+  }
+  .listen-stage-toggles {
+    width: 100%;
+    justify-content: flex-end;
+  }
+}
+
 /* === V40.0 FINAL FREEZE: WebGL 2.5D Depth Canvas + Word Karaoke + Offline Dict Toast === */
 .pwa-depth-canvas {
   max-width: 100%;

@@ -43,6 +43,10 @@
       <!-- 1. LIBRARY -->
       <section class="pwa-view is-active" id="pwa-view-library" data-view="library">
         <div class="container">
+          <div class="banner-card" id="pwa-legacy-origin-banner" hidden style="border-color:#10b981;background:rgba(16,185,129,.14)">
+            <span>⚡ <strong>Bạn đang mở link cũ (github.io)</strong> — chuyển sang bản <strong>Cloudflare V54.0 mới</strong> để đăng nhập Google <strong>1 lần duy nhất</strong> (không bị hỏi lại) &amp; tự đồng bộ đủ 2.952 chương chuẩn!</span>
+            <a class="btn btn-primary btn-sm" href="https://aki-reader-pwa.aki-reader-cloud-auth-broker.workers.dev" style="text-decoration:none">🚀 Mở bản Cloudflare mới</a>
+          </div>
           <div class="banner-card" id="pwa-dual-progress-banner" hidden>
             <span id="pwa-dual-progress-text"></span>
           </div>
@@ -64,12 +68,17 @@
               <button type="button" class="btn btn-primary" id="btn-connect-drive">☁ Kết nối Google Drive</button>
               <button type="button" class="btn btn-secondary" id="btn-refresh-library">↻ Nạp thư viện</button>
               <button type="button" class="btn btn-accent" id="btn-download-fullbook">📚 Tải toàn bộ sách chữ</button>
-              <button type="button" class="btn btn-accent" id="btn-open-audition-arena">🎙 Phòng Tuyển Giọng Voice Forge</button>
-              <button type="button" class="btn btn-accent" id="btn-open-remote-studio">🖥 Điều khiển PC (Kho EPUB)</button>
-              <button type="button" class="btn btn-accent" id="btn-open-50-styles-hero">🎨 Kho 50 Phong Cách Tranh</button>
-              <button type="button" class="btn btn-ghost" id="btn-open-local-akichap">📂 Mở tệp .akichap</button>
-              <input type="file" id="input-local-akichap" accept=".akichap,.zip,.akibook" hidden>
             </div>
+            <details class="pwa-more-controls" style="width:100%;margin-top:4px">
+              <summary>🛠 Studio &amp; Công cụ mở rộng (Giọng · Điều khiển PC · 50 Style · Tệp .akichap)</summary>
+              <div class="hero-btns" style="margin-top:8px">
+                <button type="button" class="btn btn-accent btn-sm" id="btn-open-audition-arena">🎙 Phòng Tuyển Giọng Voice Forge</button>
+                <button type="button" class="btn btn-accent btn-sm" id="btn-open-remote-studio">🖥 Điều khiển PC (Kho EPUB)</button>
+                <button type="button" class="btn btn-accent btn-sm" id="btn-open-50-styles-hero">🎨 Kho 50 Phong Cách Tranh</button>
+                <button type="button" class="btn btn-ghost btn-sm" id="btn-open-local-akichap">📂 Mở tệp .akichap</button>
+                <input type="file" id="input-local-akichap" accept=".akichap,.zip,.akibook" hidden>
+              </div>
+            </details>
           </div>
           <div class="pwa-lib-tools">
             <input type="search" id="pwa-ch-search" class="pwa-input" placeholder="Tìm chương (vd: 2495, Tự tại…)" aria-label="Tìm chương">
@@ -82,12 +91,17 @@
       <!-- 2. READ -->
       <section class="pwa-view" id="pwa-view-read" data-view="read" hidden>
         <div class="read-progress-track"><div class="read-progress-fill" id="pwa-read-progress"></div></div>
-        <div class="reader-toolbar">
-          <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap">
-            <button type="button" class="btn btn-ghost btn-sm" id="btn-pwa-read-toc">☰ Mục lục</button>
-            <strong id="pwa-read-title">Chưa mở chương</strong>
+        <div class="reader-toolbar" id="pwa-reader-toolbar">
+          <div class="reader-toolbar-head">
+            <button type="button" class="btn btn-ghost btn-sm" id="btn-pwa-read-toc">☰</button>
+            <strong id="pwa-read-title" class="reader-title-ellipsis">Chưa mở chương</strong>
+            <div class="reader-mobile-quick">
+              <button type="button" class="btn btn-ghost btn-sm" id="btn-pwa-read-tools-toggle" aria-expanded="false" title="Cỡ chữ, font & công cụ đọc">Aa ⚙</button>
+              <button type="button" class="btn btn-subtle btn-sm" id="btn-pwa-to-listen-quick" title="Chuyển sang Nghe">🎧</button>
+              <button type="button" class="btn btn-subtle btn-sm" id="btn-pwa-to-cinema-quick" title="Chuyển sang Cinema">🎬</button>
+            </div>
           </div>
-          <div class="toolbar-right">
+          <div class="toolbar-right" id="pwa-read-tools-panel">
             <select id="pwa-font-select" class="pwa-select" aria-label="Chọn font tiếng Việt">
               <option value="literata" selected>Literata</option>
               <option value="lora">Lora</option>
@@ -118,7 +132,7 @@
           </div>
         </div>
         <article class="prose-wrap">
-          <details class="pwa-catchup-card" id="pwa-v46-catchup" hidden open>
+          <details class="pwa-catchup-card" id="pwa-v46-catchup" hidden>
             <summary><strong>✨ Chào mừng quay lại (Tóm tắt 10s · 0% Spoiler)</strong></summary>
             <div id="pwa-v46-catchup-body" class="muted" style="margin-top:6px;font-size:13px;line-height:1.5"></div>
           </details>
@@ -263,16 +277,19 @@
       <!-- 4. CINEMA (V54.0A: Full Contain Art -> Fixed-Height 0-CLS 3-Line Rolling Subtitle -> Compact Actions) -->
       <section class="pwa-view" id="pwa-view-cinema" data-view="cinema" hidden>
         <div class="cinema-wrap">
-          <div class="cinema-bar">
-            <strong id="pwa-cinema-title">Cinema</strong>
-            <div class="toolbar-right">
+          <div class="cinema-bar" id="pwa-cinema-bar">
+            <div class="cinema-bar-primary">
+              <strong id="pwa-cinema-title" class="cinema-title-ellipsis">Cinema</strong>
+              <span id="pwa-cinema-counter" class="cinema-counter-pill">0 / 0</span>
               <button type="button" class="btn btn-primary btn-sm" id="btn-pwa-cinema-play">▶ Phát</button>
               <button type="button" class="btn btn-ghost btn-sm" id="btn-pwa-cinema-audio-only" title="Chỉ phát âm thanh — tắt ảnh & WebGL">🎧 Chỉ tiếng</button>
+              <button type="button" class="btn btn-ghost btn-sm cinema-more-btn" id="btn-pwa-cinema-tools-toggle" aria-expanded="false" title="Webtoon, 2.5D, Motion, Style">⚙</button>
+            </div>
+            <div class="toolbar-right cinema-bar-extra" id="pwa-cinema-tools-extra">
               <button type="button" class="btn btn-ghost btn-sm" id="btn-pwa-cinema-webtoon" title="Chuyển chế độ Cinema / Cuộn dọc Webtoon">📜 Webtoon</button>
               <button type="button" class="btn btn-ghost btn-sm is-active" id="btn-pwa-cinema-depth" title="Bật/Tắt 2.5D Depth Parallax">🌊 2.5D</button>
               <button type="button" class="btn btn-ghost btn-sm is-active" id="btn-pwa-cinema-kenburns" title="Bật/Tắt chuyển động Ken Burns">✨ Motion</button>
               <button type="button" class="btn btn-accent btn-sm" id="btn-pwa-cinema-styles" title="Mở kho 50 phong cách hình ảnh">🎨 Style</button>
-              <span id="pwa-cinema-counter">0 / 0</span>
             </div>
           </div>
           <div id="pwa-cinema-webtoon-strip" class="v48-wt-strip" hidden></div>
@@ -296,7 +313,7 @@
             </div>
             <div class="v54-cinema-sub3" id="pwa-cinema-sub3" aria-live="polite">
               <button type="button" class="v54-sub3-row v54-sub3-prev is-empty" id="pwa-cinema-line-prev" title="Chạm để lùi về cụm câu trước">—</button>
-              <div class="v54-sub3-row v54-sub3-cur" id="pwa-cinema-line-cur">Mở một chương `.akichap` để xem tranh Cinema đồng bộ 3 dòng.</div>
+              <div class="v54-sub3-row v54-sub3-cur" id="pwa-cinema-line-cur">Chọn một chương từ Thư viện để xem tranh Cinema đồng bộ 3 dòng.</div>
               <button type="button" class="v54-sub3-row v54-sub3-next is-empty" id="pwa-cinema-line-next" title="Chạm để nhảy tới cụm câu tiếp theo">—</button>
             </div>
             <p id="pwa-cinema-text" class="v54-sr-only">Mở một chương `.akichap` để xem tranh Cinema đồng bộ.</p>
@@ -315,9 +332,9 @@
         <div class="container">
           <div class="settings-card">
             <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap">
-              <h3>📖 Bách Khoa Truyện V44 (True Timeline · 0% Spoiler)</h3>
+              <h3>📖 Bách Khoa Truyện (0% Spoiler)</h3>
               <label class="pwa-spoiler-optin-label">
-                <input type="checkbox" id="pwa-codex-spoiler-optin"> <span>⚠ Cho phép xem trước spoiler</span>
+                <input type="checkbox" id="pwa-codex-spoiler-optin"> <span>⚠ Xem trước spoiler</span>
               </label>
             </div>
             <p class="muted" id="pwa-codex-pill">Khóa chống spoiler mặc định theo đúng chương đang đọc (mặc định Ch.1 nếu mới bắt đầu).</p>
@@ -327,18 +344,21 @@
               <span class="muted">/ <strong id="pwa-codex-ch-total">1</strong></span>
               <input type="range" id="pwa-codex-ch-range" min="1" max="100" value="1" aria-label="Mốc chống spoiler">
             </div>
-            <div class="hero-btns" style="margin-top:8px">
+            <div class="hero-btns" style="margin-top:6px">
               <button type="button" class="btn btn-primary btn-sm" data-pwa-codex-tab="characters">🎭 Nhân vật</button>
               <button type="button" class="btn btn-secondary btn-sm" data-pwa-codex-tab="world">🌏 Thế giới</button>
               <button type="button" class="btn btn-secondary btn-sm" data-pwa-codex-tab="arcs">🗺 Cốt truyện</button>
             </div>
-            <div class="hero-btns" style="margin-top:8px;padding-top:8px;border-top:1px solid var(--border)">
-              <button type="button" class="btn btn-accent btn-sm" id="btn-v482-add-char">➕ Thêm nhân vật</button>
-              <button type="button" class="btn btn-accent btn-sm" id="btn-v482-add-world">🌏 Thêm Thế giới</button>
-              <button type="button" class="btn btn-accent btn-sm" id="btn-v482-add-plot">🗺 Thêm Cốt truyện</button>
-              <button type="button" class="btn btn-secondary btn-sm" id="btn-v482-codex-scan-qwen4">🧠 Quét Qwen4 (PC)</button>
-              <button type="button" class="btn btn-secondary btn-sm" id="btn-v482-ask-ai">🤖 Hỏi AI 0% Spoiler</button>
-            </div>
+            <details class="pwa-more-controls" style="margin-top:4px">
+              <summary>🛠 Quản lý &amp; AI Bách khoa (+ Thêm · Quét Qwen4 · Hỏi AI)</summary>
+              <div class="hero-btns" style="margin-top:8px">
+                <button type="button" class="btn btn-accent btn-sm" id="btn-v482-add-char">➕ Thêm nhân vật</button>
+                <button type="button" class="btn btn-accent btn-sm" id="btn-v482-add-world">🌏 Thêm Thế giới</button>
+                <button type="button" class="btn btn-accent btn-sm" id="btn-v482-add-plot">🗺 Thêm Cốt truyện</button>
+                <button type="button" class="btn btn-secondary btn-sm" id="btn-v482-codex-scan-qwen4">🧠 Quét Qwen4 (PC)</button>
+                <button type="button" class="btn btn-secondary btn-sm" id="btn-v482-ask-ai">🤖 Hỏi AI 0% Spoiler</button>
+              </div>
+            </details>
           </div>
           <div id="pwa-codex-characters" class="pwa-codex-pane">
             <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:10px">
