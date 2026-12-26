@@ -166,6 +166,87 @@ body.pwa-zen .read-progress-track { top: 0; }
   .cinema-frame img { max-height: 42vh; }
 }
 
+/* === V54.0D [M10 + M12]: Unified Voice Rating Strip, Mobile More Sheet & OPFS LRU Controls === */
+.v54-unified-vr-strip {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 8px;
+}
+.v54-unified-vr-strip .btn {
+  min-height: 44px;
+}
+.v54-opfs-budget-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 8px 10px;
+  border-radius: 10px;
+  background: rgba(15, 23, 42, 0.55);
+  border: 1px solid var(--border);
+  font-size: 12.5px;
+  margin: 8px 0;
+}
+.btn-pin-active {
+  border-color: var(--accent) !important;
+  color: var(--accent) !important;
+  background: rgba(232, 185, 105, 0.14) !important;
+}
+.pwa-mob-more-backdrop {
+  position: fixed;
+  inset: 0;
+  background: rgba(2, 6, 23, 0.65);
+  z-index: 48;
+}
+.pwa-mob-more-sheet {
+  position: fixed;
+  left: 10px;
+  right: 10px;
+  bottom: calc(64px + env(safe-area-inset-bottom, 4px));
+  z-index: 50;
+  background: var(--surface, #111827);
+  border: 1.5px solid var(--border, #334155);
+  border-radius: 16px;
+  padding: 12px;
+  box-shadow: 0 18px 44px rgba(0, 0, 0, 0.65);
+}
+.mob-more-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 10px;
+  font-size: 13.5px;
+}
+.mob-more-grid {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 8px;
+}
+.mob-more-tile {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  justify-content: center;
+  gap: 2px;
+  min-height: 62px;
+  padding: 10px 12px;
+  border-radius: 12px;
+  background: rgba(30, 41, 59, 0.72);
+  border: 1px solid var(--border, #334155);
+  color: var(--text, #f8fafc);
+  cursor: pointer;
+  text-align: left;
+}
+.mob-more-tile span { font-size: 18px; line-height: 1.1; }
+.mob-more-tile strong { font-size: 13px; }
+.mob-more-tile small { font-size: 11px; color: var(--muted, #94a3b8); }
+.mob-more-tile.is-active {
+  border-color: var(--accent, #e8b969);
+  background: rgba(232, 185, 105, 0.14);
+}
+
 /* === V40.0 FINAL FREEZE: WebGL 2.5D Depth Canvas + Word Karaoke + Offline Dict Toast === */
 .pwa-depth-canvas {
   max-width: 100%;

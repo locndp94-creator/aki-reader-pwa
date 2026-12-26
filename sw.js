@@ -1,5 +1,5 @@
-/* AKI Reader V54.0C Cloud PWA Service Worker */
-const SHELL_CACHE = "aki-pwa-shell-v54-0c-contain-sub3-pocket-auth";
+/* AKI Reader V54.0 Cloud PWA Service Worker */
+const SHELL_CACHE = "aki-pwa-shell-v54-0d-complete";
 const SHELL_ASSETS = [
   "./",
   "./index.html",

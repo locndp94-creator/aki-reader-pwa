@@ -8,6 +8,101 @@
 
   const decoder = new TextDecoder("utf-8");
   const OPFS_ROOT_FOLDER = "aki_v40_opfs_chapters";
+  const OPFS_LRU_STORE_KEY = "aki_v54_opfs_lru_v1";
+  const OPFS_BUDGET_MB_KEY = "aki_v54_opfs_budget_mb";
+  const DEFAULT_OPFS_BUDGET_MB = 1500;
+
+  function loadLruMeta() {
+    try {
+      const raw = localStorage.getItem(OPFS_LRU_STORE_KEY);
+      const parsed = raw ? JSON.parse(raw) : {};
+      return parsed && typeof parsed === "object" ? parsed : {};
+    } catch (_) {
+      return {};
+    }
+  }
+  function saveLruMeta(meta) {
+    try { localStorage.setItem(OPFS_LRU_STORE_KEY, JSON.stringify(meta || {})); } catch (_) {}
+  }
+  function touchOpfsLru(cacheKey) {
+    const safeKey = sanitizeKey(cacheKey);
+    const meta = loadLruMeta();
+    const cur = meta[safeKey] || {};
+    cur.last_accessed_at = Date.now();
+    meta[safeKey] = cur;
+    saveLruMeta(meta);
+  }
+  function setOpfsPinned(cacheKey, pinned) {
+    const safeKey = sanitizeKey(cacheKey);
+    const meta = loadLruMeta();
+    const cur = meta[safeKey] || { last_accessed_at: Date.now() };
+    cur.pinned = Boolean(pinned);
+    cur.last_accessed_at = Date.now();
+    meta[safeKey] = cur;
+    saveLruMeta(meta);
+    return cur.pinned;
+  }
+  function isOpfsPinned(cacheKey) {
+    const meta = loadLruMeta();
+    const cur = meta[sanitizeKey(cacheKey)];
+    return Boolean(cur && cur.pinned);
+  }
+  function getOpfsBudgetMb() {
+    try {
+      const v = Number(localStorage.getItem(OPFS_BUDGET_MB_KEY) || DEFAULT_OPFS_BUDGET_MB);
+      if (Number.isFinite(v) && v >= 200 && v <= 8192) return Math.round(v);
+    } catch (_) {}
+    return DEFAULT_OPFS_BUDGET_MB;
+  }
+  function setOpfsBudgetMb(mb) {
+    const clamped = Math.max(200, Math.min(8192, Math.round(Number(mb) || DEFAULT_OPFS_BUDGET_MB)));
+    try { localStorage.setItem(OPFS_BUDGET_MB_KEY, String(clamped)); } catch (_) {}
+    return clamped;
+  }
+  async function enforceOpfsLruBudget(opts) {
+    const o = opts || {};
+    const maxBytes = Number(o.maxBytes || (getOpfsBudgetMb() * 1024 * 1024));
+    const forceFreeBytes = Math.max(0, Number(o.forceFreeBytes || 0));
+    const protectedSet = new Set((o.protectedKeys || []).map((k) => sanitizeKey(k)));
+    const list = await listOpfsChapters();
+    const meta = loadLruMeta();
+
+    // Only media .akichap entries are eligible for LRU eviction (NEVER evict full books, codex, audition, or pinned!)
+    const mediaItems = list.filter((it) => {
+      if (it.key.startsWith("book_") || it.key.includes("codex") || it.key.includes("audition") || it.key.includes("pocket")) return false;
+      return true;
+    });
+    let totalBytes = mediaItems.reduce((acc, it) => acc + it.bytes, 0);
+    const needFree = Math.max(forceFreeBytes, totalBytes - maxBytes);
+    if (needFree <= 0) return { evicted: 0, freedBytes: 0, totalBytes };
+
+    const evictable = mediaItems.filter((it) => {
+      if (protectedSet.has(it.key)) return false;
+      if (meta[it.key] && meta[it.key].pinned) return false;
+      return true;
+    });
+    // Sort oldest accessed first (LRU)
+    evictable.sort((a, b) => {
+      const ta = (meta[a.key] && Number(meta[a.key].last_accessed_at)) || 0;
+      const tb = (meta[b.key] && Number(meta[b.key].last_accessed_at)) || 0;
+      return ta - tb;
+    });
+
+    let freedBytes = 0;
+    let evicted = 0;
+    for (const it of evictable) {
+      if (freedBytes >= needFree) break;
+      const ok = await deleteOpfsChapter(it.key);
+      if (ok) {
+        evicted++;
+        freedBytes += it.bytes;
+        totalBytes = Math.max(0, totalBytes - it.bytes);
+        delete meta[it.key];
+      }
+    }
+    if (evicted > 0) saveLruMeta(meta);
+    return { evicted, freedBytes, totalBytes };
+  }
 
   function nfcDeep(val) {
     if (typeof val === "string") return val.normalize("NFC");
@@ -68,6 +163,7 @@
       const metaHandle = await chDir.getFileHandle("chapter.json", { create: false });
       const metaFile = await metaHandle.getFile();
       const chapter = nfcDeep(JSON.parse(await metaFile.text()));
+      touchOpfsLru(safeKey);
 
       let audioBlobUrl = "";
       const audioName = (chapter.audio_file || "audio.m4a").replace(/\//g, "__");
@@ -156,11 +252,15 @@
     }
   }
 
-  async function unpackAkiChapStream(source, cacheKey, packSha256) {
+  async function unpackAkiChapStream(source, cacheKey, packSha256, opts) {
     // 1. Fast-path: already extracted to OPFS disk with matching SHA-256?
     if (cacheKey) {
       const existing = await openFromOpfs(cacheKey, packSha256);
       if (existing) return existing;
+      // V54.0D [M12]: Proactively enforce OPFS LRU budget before unpacking new media chapter
+      try {
+        await enforceOpfsLruBudget({ protectedKeys: (opts && opts.protectedKeys) || [cacheKey] });
+      } catch (_) {}
     }
 
     if (!window.fflate || typeof window.fflate.Unzip !== "function") {
@@ -172,8 +272,15 @@
     if (opfsRoot) {
       try {
         chDir = await opfsRoot.getDirectoryHandle(sanitizeKey(cacheKey), { create: true });
-      } catch (_) {
-        chDir = null;
+      } catch (eDir) {
+        if (eDir && eDir.name === "QuotaExceededError") {
+          try {
+            await enforceOpfsLruBudget({ forceFreeBytes: 60 * 1024 * 1024, protectedKeys: (opts && opts.protectedKeys) || [cacheKey] });
+            chDir = await opfsRoot.getDirectoryHandle(sanitizeKey(cacheKey), { create: true });
+          } catch (_) { chDir = null; }
+        } else {
+          chDir = null;
+        }
       }
     }
 
@@ -522,13 +629,19 @@
   }
 
   window.AkiZipReader = {
-    engine: "fflate@0.8.4+OPFS+V43",
+    engine: "fflate@0.8.4+OPFS+V54-LRU",
     parseZipStored,
     unpackAkiChap,
     unpackAkiChapStream,
     openFromOpfs,
     listOpfsChapters,
     deleteOpfsChapter,
+    touchOpfsLru,
+    setOpfsPinned,
+    isOpfsPinned,
+    getOpfsBudgetMb,
+    setOpfsBudgetMb,
+    enforceOpfsLruBudget,
     unpackAkiBookStream,
     loadAkiBookToc,
     loadAkiBookChapter,

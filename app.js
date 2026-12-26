@@ -596,11 +596,11 @@
           if (elR) elR.value = this.cfg.relayUrl;
         }
         if (pub.app_name) {
-          document.title = `${pub.app_name} Cloud · V48.3 GOLDEN FINAL`;
+          document.title = `${pub.app_name} Cloud · ${pub.version || "V54.0"}`;
         }
         const sub = document.getElementById("pwa-hero-sub");
         if (sub && this.cfg.clientId) {
-          sub.textContent = `Đã cấu hình sẵn Google Drive (${this.cfg.deviceName}) · Đọc toàn bộ sách chữ (.akibook) + 31 chương Media (.akichap).`;
+          sub.textContent = `Đã cấu hình sẵn Google Drive (${this.cfg.deviceName}) · Đọc toàn bộ sách chữ (.akibook), Media (.akichap) & Gói bỏ túi 60p (.akisession).`;
         }
       } catch (_) {}
     },
@@ -678,14 +678,41 @@
       document.querySelectorAll("[data-tab]").forEach((b) => {
         b.classList.toggle("is-active", b.getAttribute("data-tab") === tab);
       });
+      // V54.0D [M10]: Close Mobile More sheet & highlight More tab when secondary tabs are active
+      const moreSheet = document.getElementById("pwa-mob-more-sheet");
+      const moreBg = document.getElementById("pwa-mob-more-backdrop");
+      const moreBtn = document.getElementById("btn-pwa-mob-more");
+      if (moreSheet) moreSheet.hidden = true;
+      if (moreBg) moreBg.hidden = true;
+      if (moreBtn) {
+        moreBtn.setAttribute("aria-expanded", "false");
+        moreBtn.classList.toggle("is-active", tab === "audition" || tab === "remote" || tab === "cloud");
+      }
       if (tab === "cloud") this.refreshOfflineList();
       if (tab === "codex") this.loadPwaCodex();
       if (tab === "audition") this.loadVoiceAuditionArena();
       if (tab === "read" && !this.activeReadChapterNum && this.activeBookId) {
         const saved = this.progressDoc.books && this.progressDoc.books[this.activeBookId];
         const ch = (saved && (saved.read_chapter || saved.chapter_number)) || 1;
-        this.openReadChapter(this.activeBookId, ch).catch(() => {});
+        this.openReadChapter(this.getActiveBookId(), ch).catch(() => {});
       }
+    },
+
+    getOpfsProtectedKeys(book, ch) {
+      const keys = [];
+      if (this._lastCacheKey) keys.push(this._lastCacheKey);
+      if (book && ch) {
+        const curNum = Number(ch.chapter_number || 0);
+        keys.push(`./_offline/${book.book_id}/ch_${curNum}.akichap`);
+        const chs = Array.isArray(book.chapters) ? book.chapters.slice().sort((a, b) => Number(a.chapter_number) - Number(b.chapter_number)) : [];
+        const idx = chs.findIndex((x) => Number(x.chapter_number) === curNum);
+        if (idx >= 0) {
+          for (let k = 1; k <= 5 && idx + k < chs.length; k++) {
+            keys.push(`./_offline/${book.book_id}/ch_${chs[idx + k].chapter_number}.akichap`);
+          }
+        }
+      }
+      return keys;
     },
 
     getActiveBookId() {
@@ -707,6 +734,35 @@
         if (el) el.addEventListener(id === "pwa-aud-search" ? "input" : "change", () => this.renderVoiceAuditionArena());
       });
       document.getElementById("btn-opfs-prune-old")?.addEventListener("click", () => this.pruneCompletedOpfsChapters(3));
+      // V54.0D [M10]: Mobile More Sheet (Giọng / Điều khiển PC / Drive / Gói bỏ túi)
+      const toggleMobMore = (open) => {
+        const sh = document.getElementById("pwa-mob-more-sheet");
+        const bg = document.getElementById("pwa-mob-more-backdrop");
+        const bt = document.getElementById("btn-pwa-mob-more");
+        const next = typeof open === "boolean" ? open : Boolean(sh && sh.hidden);
+        if (sh) sh.hidden = !next;
+        if (bg) bg.hidden = !next;
+        if (bt) bt.setAttribute("aria-expanded", next ? "true" : "false");
+      };
+      document.getElementById("btn-pwa-mob-more")?.addEventListener("click", () => toggleMobMore());
+      document.getElementById("btn-pwa-mob-more-close")?.addEventListener("click", () => toggleMobMore(false));
+      document.getElementById("pwa-mob-more-backdrop")?.addEventListener("click", () => toggleMobMore(false));
+      document.getElementById("btn-mob-more-pocket")?.addEventListener("click", () => {
+        toggleMobMore(false);
+        this.switchTab("listen");
+        window.setTimeout(() => document.getElementById("btn-pwa-pocket-session")?.click(), 80);
+      });
+      // V54.0D [M12]: OPFS LRU Budget Selector
+      const budgetSel = document.getElementById("cfg-opfs-budget-mb");
+      if (budgetSel && window.AkiZipReader && typeof window.AkiZipReader.getOpfsBudgetMb === "function") {
+        budgetSel.value = String(window.AkiZipReader.getOpfsBudgetMb());
+        budgetSel.addEventListener("change", async () => {
+          const mb = window.AkiZipReader.setOpfsBudgetMb(Number(budgetSel.value || 1500));
+          const ev = await window.AkiZipReader.enforceOpfsLruBudget({ protectedKeys: this.getOpfsProtectedKeys(null, null) });
+          this.toast(`🛡 Đã đặt hạn mức OPFS LRU: ${mb} MB` + (ev.evicted ? ` (tự dọn ${ev.evicted} chương cũ)` : ""));
+          await this.refreshOfflineList();
+        });
+      }
       document.getElementById("btn-pwa-toc-jump")?.addEventListener("click", async () => {
         const n = parseInt(document.getElementById("pwa-toc-jump-num")?.value || "0", 10);
         if (n > 0) {
@@ -835,16 +891,17 @@
         });
       });
 
-      // V44.6: Live In-Player Voice Rating & Feedback (Sync V3 -> Drive 5TB <-> PC Kho Giọng)
+      // V54.0D [M10]: Unified 0-100đ Voice Rating (replaces legacy 1-10 card, auto-locks active speaker + replay)
       this.initLiveVoiceRatingUI();
-      document.getElementById("btn-pwa-cinema-rate-voice")?.addEventListener("click", () => {
-        this.switchTab("listen");
-        const det = document.getElementById("pwa-vr-details");
-        if (det) det.open = true;
-        window.setTimeout(() => {
-          document.getElementById("pwa-voice-rate-card")?.scrollIntoView({ behavior: "smooth", block: "center" });
-        }, 120);
-      });
+      const openUnifiedVoiceRate = () => {
+        if (window.AkiV54VoiceRating && typeof window.AkiV54VoiceRating.openForActiveLine === "function") {
+          window.AkiV54VoiceRating.openForActiveLine();
+        } else {
+          document.getElementById("v50-pwa-open-btn")?.click();
+        }
+      };
+      document.getElementById("btn-pwa-open-v54-rate")?.addEventListener("click", openUnifiedVoiceRate);
+      document.getElementById("btn-pwa-cinema-rate-voice")?.addEventListener("click", openUnifiedVoiceRate);
 
       // Story Codex sub-tabs, search, spoiler opt-in, center selector
       this._codexSub = "characters";
@@ -2238,10 +2295,11 @@
         this.updateNetPill("✈ Offline (OPFS)", false);
         return { unpacked: opfsHit, fromCache: true, cacheKey };
       }
+      const protectedKeys = this.getOpfsProtectedKeys(book, ch);
       const cache = await caches.open(AKICHAP_CACHE);
       const cached = await cache.match(cacheKey);
       if (cached && (!expectedSha || !this.hasValidDriveToken())) {
-        const unpacked = await window.AkiZipReader.unpackAkiChapStream(cached, cacheKey, expectedSha);
+        const unpacked = await window.AkiZipReader.unpackAkiChapStream(cached, cacheKey, expectedSha, { protectedKeys });
         return { unpacked, fromCache: true, cacheKey };
       }
       if (!ch.file_id && !ch.download_url) {
@@ -2256,7 +2314,7 @@
       const headers = this.accessToken ? { Authorization: "Bearer " + this.accessToken } : {};
       const resp = await fetch(url, { headers });
       if (!resp.ok) throw new Error(await this.formatDriveHttpError(resp, "Tải .akichap"));
-      const unpacked = await window.AkiZipReader.unpackAkiChapStream(resp, cacheKey, expectedSha);
+      const unpacked = await window.AkiZipReader.unpackAkiChapStream(resp, cacheKey, expectedSha, { protectedKeys });
       return { unpacked, fromCache: unpacked.storageMode === "opfs_fflate_stream", cacheKey };
     },
 
@@ -2623,6 +2681,21 @@
           friendly = `📚 Sách chữ toàn bộ (${nfc(this.activeBookTitle || "Xích Tâm Tuần Thiên")})`;
         }
         span.textContent = `${friendly} · ${(item.bytes / (1024 * 1024)).toFixed(1)} MB (${item.files} tệp OPFS)`;
+        const btnWrap = document.createElement("div");
+        btnWrap.style.cssText = "display:flex;gap:6px;flex-shrink:0";
+        if (mCh && window.AkiZipReader && typeof window.AkiZipReader.isOpfsPinned === "function") {
+          const isPinned = window.AkiZipReader.isOpfsPinned(item.key);
+          const btnPin = document.createElement("button");
+          btnPin.type = "button";
+          btnPin.className = "btn btn-ghost btn-sm" + (isPinned ? " btn-pin-active" : "");
+          btnPin.textContent = isPinned ? "📌 Đã ghim" : "📌 Ghim";
+          btnPin.title = "Ghim để LRU không bao giờ tự dọn chương này";
+          btnPin.addEventListener("click", async () => {
+            window.AkiZipReader.setOpfsPinned(item.key, !window.AkiZipReader.isOpfsPinned(item.key));
+            await this.refreshOfflineList();
+          });
+          btnWrap.appendChild(btnPin);
+        }
         const btnDel = document.createElement("button");
         btnDel.type = "button";
         btnDel.className = "btn btn-ghost btn-sm";
@@ -2632,7 +2705,8 @@
           await this.refreshOfflineList();
           await this.renderLibraryCards();
         });
-        row.append(span, btnDel);
+        btnWrap.appendChild(btnDel);
+        row.append(span, btnWrap);
         box.appendChild(row);
       }
       // Measure CacheStorage bytes for Codex & Voice Audition too
@@ -2666,7 +2740,8 @@
         }
       } catch (_) {}
       const pTag = this._persistGranted ? " · Persistent: Bật" : " · Persistent: Best-effort";
-      sum.textContent = `Đang lưu offline: ${opfsList.length} mục OPFS · ${(totalBytes / (1024 * 1024)).toFixed(1)} MB${quotaNote}${pTag}`;
+      const lruMb = (window.AkiZipReader && typeof window.AkiZipReader.getOpfsBudgetMb === "function") ? window.AkiZipReader.getOpfsBudgetMb() : 1500;
+      sum.textContent = `Đang lưu offline: ${opfsList.length} mục OPFS · ${(totalBytes / (1024 * 1024)).toFixed(1)} MB / LRU ${lruMb} MB${quotaNote}${pTag}`;
     },
 
     async pruneCompletedOpfsChapters(keepRecent) {
@@ -3778,7 +3853,7 @@
         const meta = {
           title: nfc(`Ch.${ch.chapter_number} · ${ch.chapter_title || ""}`),
           artist: nfc(ch.book_title || "AKI Reader"),
-          album: "AKI Cloud PWA V48.3 GOLDEN FINAL"
+          album: "AKI Cloud PWA V54.0"
         };
         if (art) meta.artwork = [{ src: art, sizes: "512x512", type: "image/webp" }];
         navigator.mediaSession.metadata = new MediaMetadata(meta);

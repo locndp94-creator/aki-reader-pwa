@@ -7,7 +7,7 @@
   <meta name="theme-color" content="#0c1017">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
-  <title>AKI Reader Cloud · V53.0</title>
+  <title>AKI Reader Cloud · V54.0</title>
   <link rel="manifest" href="./manifest.webmanifest">
   <link rel="icon" href="./icon.svg" type="image/svg+xml">
   <link rel="apple-touch-icon" href="./icon-192.png">
@@ -19,7 +19,7 @@
     <header class="pwa-topbar">
       <div class="pwa-brand">
         <span class="brand-mark">AKI</span>
-        <span class="brand-text">Cloud PWA <small>V53.0</small></span>
+        <span class="brand-text">Cloud PWA <small>V54.0</small></span>
         <span class="net-pill" id="pwa-net-pill">Sẵn sàng</span>
         <button type="button" class="v48-pc-pill" id="pwa-pc-status-pill" title="Trạng thái Admin-PC (bấm để mở Điều khiển PC)">⚫ PC Tắt</button>
       </div>
@@ -251,46 +251,11 @@
               </div>
             </details>
 
-            <!-- V44.6 Live In-Player Voice Rating & Feedback (Sync V3 -> Drive 5TB <-> PC Kho Giọng) -->
-            <details class="pwa-more-controls" id="pwa-vr-details">
-              <summary>🎙 Chấm điểm &amp; đánh giá giọng đang nghe</summary>
-              <div class="pwa-vr-card" id="pwa-voice-rate-card" aria-label="Chấm điểm & đánh giá giọng đọc">
-                <div class="pwa-vr-head">
-                  <strong>🎙 Đánh giá giọng đang nghe</strong>
-                  <div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap">
-                    <select id="pwa-vr-target" class="pwa-select pwa-vr-select" aria-label="Chọn giọng cần đánh giá">
-                      <option value="piper:luong-ngoc-ngan">Piper Ngọc Ngạn (Dẫn chuyện)</option>
-                    </select>
-                    <button type="button" class="btn btn-ghost btn-sm" id="btn-pwa-open-audition-from-listen" title="Mở Phòng Tuyển Giọng Voice Forge">🎙 Tuyển giọng →</button>
-                  </div>
-                </div>
-                <div class="pwa-vr-score-row">
-                  <span class="pwa-vr-score-badge" id="pwa-vr-score-label">8.0 / 10</span>
-                  <input type="range" id="pwa-vr-slider" min="1" max="10" step="0.5" value="8" aria-label="Chấm điểm giọng từ 1 đến 10">
-                  <button type="button" class="btn btn-ghost btn-sm" id="btn-pwa-vr-top" title="Đánh dấu giọng tuyển chọn Top 30">☆ Top</button>
-                  <button type="button" class="btn btn-ghost btn-sm" id="btn-pwa-vr-bad" title="Báo giọng lỗi / nên thay">🚫 Lỗi</button>
-                </div>
-                <div class="pwa-vr-tags" id="pwa-vr-tags">
-                  <button type="button" class="pwa-vr-tag" data-vr-tag="natural">👍 Tự nhiên</button>
-                  <button type="button" class="pwa-vr-tag" data-vr-tag="accurate_tones">🎯 Chuẩn dấu</button>
-                  <button type="button" class="pwa-vr-tag" data-vr-tag="fits_character">🎭 Hợp khí chất</button>
-                  <button type="button" class="pwa-vr-tag" data-vr-tag="wrong_tone">⚠ Sai dấu/ngọng</button>
-                  <button type="button" class="pwa-vr-tag" data-vr-tag="robotic">🤖 Hơi cứng/rè</button>
-                  <button type="button" class="pwa-vr-tag" data-vr-tag="pacing">⚡ Nhanh/chậm</button>
-                </div>
-                <div class="pwa-vr-gender-row" id="pwa-vr-gender-row">
-                  <button type="button" class="pwa-vr-tag" data-pwa-vr-gender="male">♂ Nam</button>
-                  <button type="button" class="pwa-vr-tag" data-pwa-vr-gender="female">♀ Nữ</button>
-                  <button type="button" class="pwa-vr-tag" data-pwa-vr-gender="youth">🧒 Thiếu niên</button>
-                  <input type="text" id="pwa-vr-alias" class="pwa-input" style="flex:1;min-width:120px" placeholder="Bí danh giọng…">
-                </div>
-                <div class="pwa-vr-note-row">
-                  <input type="text" id="pwa-vr-note" class="pwa-input" placeholder="Nhận xét chi tiết của bạn (AI sẽ học)…">
-                  <button type="button" class="btn btn-primary btn-sm" id="btn-pwa-vr-save">✓ Lưu</button>
-                </div>
-                <div class="pwa-vr-history" id="pwa-vr-history"></div>
-              </div>
-            </details>
+            <!-- V54.0D [M10]: Unified 0-100đ Voice Rating Entry (replaces legacy 1-10 card, auto-locks active speaker + replay) -->
+            <div class="v54-unified-vr-strip" id="pwa-v54-vr-strip" aria-label="Chấm điểm giọng đang nghe 0–100đ">
+              <button type="button" class="btn btn-primary btn-sm" id="btn-pwa-open-v54-rate" style="flex:1">🎙 Chấm giọng đang phát (0–100đ)</button>
+              <button type="button" class="btn btn-ghost btn-sm" id="btn-pwa-open-audition-from-listen" title="Mở Phòng Tuyển Giọng Voice Forge">🎧 Kho giọng</button>
+            </div>
           </div>
         </div>
       </section>
@@ -650,6 +615,15 @@
               <div class="opfs-tile"><span>🎙 Voice Audition</span><strong id="opfs-sz-audition">0 MB</strong></div>
             </div>
             <p class="muted" id="ios-cache-guard-note">💡 Offline-First: mở chương OPFS / sách chữ / Bách khoa đã lưu hoàn toàn không cần đăng nhập Google Drive (0 popup, 0 HTTP 403).</p>
+            <div class="v54-opfs-budget-row">
+              <label for="cfg-opfs-budget-mb"><strong>🛡 Hạn mức OPFS LRU tự dọn (giữ chương đang nghe + 5 chương kế + đã ghim):</strong></label>
+              <select id="cfg-opfs-budget-mb" class="pwa-select" aria-label="Hạn mức OPFS LRU">
+                <option value="500">500 MB (Tiết kiệm iPhone)</option>
+                <option value="1000">1000 MB (1 GB)</option>
+                <option value="1500" selected>1500 MB (1.5 GB · Mặc định)</option>
+                <option value="2500">2500 MB (2.5 GB · Tablet)</option>
+              </select>
+            </div>
             <div class="hero-btns">
               <button type="button" class="btn btn-secondary btn-sm" id="btn-cache-health">🩺 Kiểm tra Cache Health</button>
               <button type="button" class="btn btn-accent btn-sm" id="btn-opfs-prune-old">🧹 Dọn chương đã nghe xong (giữ 3 gần nhất)</button>
@@ -677,13 +651,27 @@
       </section>
     </main>
 
+    <div class="pwa-mob-more-backdrop" id="pwa-mob-more-backdrop" hidden></div>
+    <div class="pwa-mob-more-sheet" id="pwa-mob-more-sheet" hidden role="dialog" aria-label="Thêm mục điều hướng">
+      <div class="mob-more-head">
+        <strong>☰ Thêm chức năng (V54.0)</strong>
+        <button type="button" class="btn btn-ghost btn-sm" id="btn-pwa-mob-more-close">✕</button>
+      </div>
+      <div class="mob-more-grid">
+        <button type="button" class="mob-more-tile" data-tab="audition"><span>🎙</span><strong>Kho Giọng</strong><small>Chấm 0–100đ</small></button>
+        <button type="button" class="mob-more-tile" data-tab="remote"><span>🖥</span><strong>Điều khiển PC</strong><small>Kho EPUB &amp; Render</small></button>
+        <button type="button" class="mob-more-tile" data-tab="cloud"><span>☁</span><strong>Drive &amp; Offline</strong><small>Sync · OPFS LRU</small></button>
+        <button type="button" class="mob-more-tile" id="btn-mob-more-pocket"><span>📦</span><strong>Gói bỏ túi 60p</strong><small>Khóa màn hình iOS</small></button>
+      </div>
+    </div>
+
     <nav class="pwa-mob-nav" aria-label="Điều hướng di động">
       <button type="button" class="mob-tab is-active" data-tab="library"><span>📚</span><small>Thư viện</small></button>
       <button type="button" class="mob-tab" data-tab="read"><span>📖</span><small>Đọc</small></button>
       <button type="button" class="mob-tab" data-tab="listen"><span>🎧</span><small>Nghe</small></button>
       <button type="button" class="mob-tab" data-tab="cinema"><span>🎬</span><small>Cinema</small></button>
       <button type="button" class="mob-tab" data-tab="codex"><span>🧭</span><small>Bách khoa</small></button>
-      <button type="button" class="mob-tab" data-tab="cloud"><span>☁</span><small>Drive</small></button>
+      <button type="button" class="mob-tab" id="btn-pwa-mob-more" aria-expanded="false"><span>☰</span><small>Thêm</small></button>
     </nav>
   </div>
 
