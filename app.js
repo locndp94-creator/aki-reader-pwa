@@ -3512,6 +3512,30 @@
         body.appendChild(vl);
       }
 
+      // V53.0 Multi-Dimension Model Cards (2.5D Pixel Back To The Dawn · 2D Octopath · 3D Mature)
+      if (c.model_cards && (c.model_cards["25d"] || c.model_cards["2d"] || c.model_cards["3d"])) {
+        const mHdr = document.createElement("strong");
+        mHdr.style.display = "block"; mHdr.style.marginTop = "12px"; mHdr.style.marginBottom = "6px";
+        mHdr.textContent = "🧩 Bộ Model Đa Chiều (2.5D · 2D · 3D Trưởng Thành)";
+        const mGrid = document.createElement("div");
+        mGrid.style.cssText = "display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;";
+        [["25d", "2.5D Pixel"], ["2d", "2D Pixel"], ["3d", "3D Trưởng Thành"]].forEach(([k, lbl]) => {
+          if (!c.model_cards[k]) return;
+          const cell = document.createElement("div");
+          cell.style.cssText = "background:rgba(15,23,42,.6);border:1px solid rgba(148,163,184,.25);border-radius:10px;padding:6px;text-align:center;";
+          const mi = document.createElement("img");
+          mi.src = c.model_cards[k];
+          mi.alt = nfc(`${c.name} ${lbl}`);
+          mi.style.cssText = "width:100%;aspect-ratio:1/1;object-fit:cover;border-radius:8px;display:block;";
+          const cap = document.createElement("small");
+          cap.style.cssText = "display:block;margin-top:4px;color:#fbbf24;font-weight:700;font-size:11px;";
+          cap.textContent = lbl;
+          cell.append(mi, cap);
+          mGrid.appendChild(cell);
+        });
+        body.append(mHdr, mGrid);
+      }
+
       // Character Gallery (if synced from PC Studio)
       if (Array.isArray(c.gallery) && c.gallery.length) {
         const gTitle = document.createElement("strong");

@@ -1,5 +1,5 @@
 /* AKI Reader V53.0 Cloud PWA Service Worker */
-const SHELL_CACHE = "aki-pwa-shell-v53-0-custom-style-mix-syncv3";
+const SHELL_CACHE = "aki-pwa-shell-v53-0-custom-style-mix-models";
 const SHELL_ASSETS = [
   "./",
   "./index.html",
