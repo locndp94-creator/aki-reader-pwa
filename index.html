@@ -145,17 +145,34 @@
         </div>
       </section>
 
-      <!-- 3. LISTEN (V51.2 iPhone Single-Screen Layout: Image -> Live Reading Text -> Essential Controls -> Collapsible Secondary Controls) -->
+      <!-- 3. LISTEN (V54.0A Non-Crop 3-Breakpoint Layout: Clean Header -> Full Contain Art -> Live Karaoke -> Transport) -->
       <section class="pwa-view" id="pwa-view-listen" data-view="listen" hidden>
         <div class="listen-grid v512-listen-grid">
           <div class="listen-stage-card" id="pwa-listen-stage">
+            <div class="listen-stage-header">
+              <div class="listen-stage-titles">
+                <h2 id="pwa-listen-title">Chưa mở chương audio</h2>
+                <span class="voice-chip inline-compact" id="pwa-voice-chip">🎙 Piper Ngọc Ngạn</span>
+              </div>
+              <div class="listen-stage-toggles">
+                <button type="button" class="btn btn-ghost btn-xs is-active" id="btn-pwa-art-fit" title="Chuyển Khít tranh (0% cắt) / Phóng đầy">⛶ Khít</button>
+                <button type="button" class="btn btn-ghost btn-xs" id="btn-pwa-art-blur" title="Bật/tắt viền mờ Ambient Blur (tắt mặc định để tiết kiệm RAM)">✨ Mờ</button>
+                <button type="button" class="btn btn-ghost btn-xs" id="btn-pwa-audio-only" title="Chỉ phát âm thanh — tắt ảnh & tiết kiệm pin khi khóa màn hình">🎧 Chỉ tiếng</button>
+              </div>
+            </div>
             <div class="art-wrap" id="pwa-listen-art-wrap" title="Chạm để xem Cinema đúng giây hiện tại">
+              <img id="pwa-listen-art-blur" class="art-blur-bg" alt="" aria-hidden="true" src="">
               <img id="pwa-listen-img" alt="Ảnh minh họa chương" src="./icon.svg">
               <span class="pwa-prefetch-badge" id="pwa-listen-prefetch-badge" hidden>⚡ Sẵn sàng 0/5</span>
               <span class="pwa-panel-badge" id="pwa-listen-panel-badge" hidden>🖼 Tranh 1 / 1</span>
-              <div class="art-caption-overlay">
-                <h2 id="pwa-listen-title">Chưa mở chương audio</h2>
-                <span class="voice-chip" id="pwa-voice-chip">🎙 Piper Ngọc Ngạn</span>
+            </div>
+            <div class="v54-audio-only-banner" id="pwa-listen-audio-only-card" hidden>
+              <div class="v54-ao-icon">🎧</div>
+              <strong id="pwa-ao-chapter-label">Chế độ Chỉ phát âm thanh (Tiết kiệm pin · 0 render ảnh)</strong>
+              <p class="muted" id="pwa-ao-idle-status">⏱ Tự tắt êm cuối câu sau 60:00 không chạm màn hình (best-effort PWA nền)</p>
+              <div class="hero-btns" style="justify-content:center;margin-top:6px">
+                <button type="button" class="btn btn-accent btn-sm" id="btn-pwa-pocket-session">📦 Gói bỏ túi (3–5 ch liên tục)</button>
+                <button type="button" class="btn btn-ghost btn-sm" id="btn-pwa-exit-audio-only">🖼 Hiện lại tranh</button>
               </div>
             </div>
             <audio id="pwa-audio" preload="metadata" playsinline></audio>
@@ -278,33 +295,46 @@
         </div>
       </section>
 
-      <!-- 4. CINEMA (V51.2 Compact Mobile: Artwork -> Spoken Subtitle IMMEDIATELY Below -> Controls/Ratings Below) -->
+      <!-- 4. CINEMA (V54.0A: Full Contain Art -> Fixed-Height 0-CLS 3-Line Rolling Subtitle -> Compact Actions) -->
       <section class="pwa-view" id="pwa-view-cinema" data-view="cinema" hidden>
         <div class="cinema-wrap">
           <div class="cinema-bar">
             <strong id="pwa-cinema-title">Cinema</strong>
             <div class="toolbar-right">
               <button type="button" class="btn btn-primary btn-sm" id="btn-pwa-cinema-play">▶ Phát</button>
+              <button type="button" class="btn btn-ghost btn-sm" id="btn-pwa-cinema-audio-only" title="Chỉ phát âm thanh — tắt ảnh & WebGL">🎧 Chỉ tiếng</button>
               <button type="button" class="btn btn-ghost btn-sm" id="btn-pwa-cinema-webtoon" title="Chuyển chế độ Cinema / Cuộn dọc Webtoon">📜 Webtoon</button>
               <button type="button" class="btn btn-ghost btn-sm is-active" id="btn-pwa-cinema-depth" title="Bật/Tắt 2.5D Depth Parallax">🌊 2.5D</button>
               <button type="button" class="btn btn-ghost btn-sm is-active" id="btn-pwa-cinema-kenburns" title="Bật/Tắt chuyển động Ken Burns">✨ Motion</button>
-              <button type="button" class="btn btn-accent btn-sm" id="btn-pwa-cinema-styles" title="Mở kho 32 phong cách hình ảnh">🎨 Style</button>
+              <button type="button" class="btn btn-accent btn-sm" id="btn-pwa-cinema-styles" title="Mở kho 50 phong cách hình ảnh">🎨 Style</button>
               <span id="pwa-cinema-counter">0 / 0</span>
             </div>
           </div>
           <div id="pwa-cinema-webtoon-strip" class="v48-wt-strip" hidden></div>
-          <div class="cinema-frame">
+          <div class="cinema-frame" id="pwa-cinema-frame">
             <button type="button" class="cinema-arrow" id="btn-pwa-prev-panel" aria-label="Khung trước">‹</button>
             <img id="pwa-cinema-img" alt="Khung tranh Cinema" src="./icon.svg">
             <canvas id="pwa-cinema-depth-canvas" class="pwa-depth-canvas" hidden></canvas>
             <button type="button" class="cinema-arrow" id="btn-pwa-next-panel" aria-label="Khung sau">›</button>
           </div>
+          <div class="v54-audio-only-banner cinema-ao" id="pwa-cinema-audio-only-card" hidden>
+            <div class="v54-ao-icon">🎧</div>
+            <strong>Cinema · Chỉ phát âm thanh (Đã tắt ảnh &amp; WebGL 2.5D)</strong>
+            <p class="muted" id="pwa-cinema-ao-idle">⏱ Tự tắt êm cuối câu sau 60:00 không chạm màn hình</p>
+            <button type="button" class="btn btn-ghost btn-sm" id="btn-pwa-cinema-exit-ao">🖼 Hiện lại khung tranh</button>
+          </div>
           <div class="cinema-sub">
             <div class="pwa-sub-top compact">
               <span class="voice-chip inline" id="pwa-cinema-speaker">🎙 Người dẫn chuyện · Piper Ngọc Ngạn</span>
               <span class="pwa-prefetch-pill-inline" id="pwa-cinema-prefetch-badge" hidden>⚡ Sẵn sàng 0/5</span>
+              <span class="muted" id="pwa-cinema-idle-pill" style="font-size:11px;margin-left:auto" hidden>⏱ 60:00</span>
             </div>
-            <p id="pwa-cinema-text">Mở một chương `.akichap` để xem tranh Cinema đồng bộ.</p>
+            <div class="v54-cinema-sub3" id="pwa-cinema-sub3" aria-live="polite">
+              <button type="button" class="v54-sub3-row v54-sub3-prev is-empty" id="pwa-cinema-line-prev" title="Chạm để lùi về cụm câu trước">—</button>
+              <div class="v54-sub3-row v54-sub3-cur" id="pwa-cinema-line-cur">Mở một chương `.akichap` để xem tranh Cinema đồng bộ 3 dòng.</div>
+              <button type="button" class="v54-sub3-row v54-sub3-next is-empty" id="pwa-cinema-line-next" title="Chạm để nhảy tới cụm câu tiếp theo">—</button>
+            </div>
+            <p id="pwa-cinema-text" class="v54-sr-only">Mở một chương `.akichap` để xem tranh Cinema đồng bộ.</p>
             <div class="pwa-fidelity-strip pwa-fidelity-below" aria-label="Đánh giá độ khớp tranh với truyện">
               <button type="button" class="btn btn-ghost btn-sm" data-pwa-fidelity="match">👍 Khớp</button>
               <button type="button" class="btn btn-ghost btn-sm" data-pwa-fidelity="mismatch">⚠ Lệch</button>
@@ -597,6 +627,7 @@
         <div class="container">
           <div class="settings-card">
             <h3>Cấu hình Google Drive 5TB (Scope tối thiểu `drive.file`)</h3>
+            <p class="muted" id="pwa-viewport-telemetry" style="font-family:monospace;font-size:12px;margin:0;padding:6px 8px;border-radius:8px;background:rgba(15,23,42,.55);border:1px solid var(--border)">📐 Viewport: đang đo…</p>
             <label>Tên thiết bị này <input type="text" id="cfg-device-name" class="pwa-input" placeholder="iPhone-Chrome / Android-Tablet / PC"></label>
             <label>Google OAuth Client ID <input type="text" id="cfg-client-id" class="pwa-input" placeholder="xxxx.apps.googleusercontent.com"></label>
             <label>Drive API Base URL (mặc định Google Drive) <input type="text" id="cfg-api-base" class="pwa-input" value="https://www.googleapis.com"></label>
@@ -737,8 +768,11 @@
 
   <script src="./vendor/fflate.umd.js" defer></script>
   <script src="./v40_webgl_depth.js" defer></script>
+  <script src="./v54_cinema_sub3.js" defer></script>
   <script src="./zip_reader.js" defer></script>
   <script src="./app.js" defer></script>
+  <script src="./v54_player_features.js" defer></script>
+  <script src="./v54_auth_migration.js" defer></script>
   <script src="./v46_pwa.js" defer></script>
   <script src="./v47_pwa.js" defer></script>
   <script src="./v48_studio_parity.js" defer></script>

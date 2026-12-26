@@ -1,5 +1,5 @@
-/* AKI Reader V53.0 Cloud PWA Service Worker */
-const SHELL_CACHE = "aki-pwa-shell-v53-0-custom-style-mix-models";
+/* AKI Reader V54.0C Cloud PWA Service Worker */
+const SHELL_CACHE = "aki-pwa-shell-v54-0c-contain-sub3-pocket-auth";
 const SHELL_ASSETS = [
   "./",
   "./index.html",
@@ -14,8 +14,11 @@ const SHELL_ASSETS = [
   "./fonts/be-vietnam-pro-700-normal-vietnamese.woff2",
   "./vendor/fflate.umd.js",
   "./v40_webgl_depth.js",
+  "./v54_cinema_sub3.js",
   "./zip_reader.js",
   "./app.js",
+  "./v54_player_features.js",
+  "./v54_auth_migration.js",
   "./v46_pwa.js",
   "./v47_pwa.js",
   "./v48_studio_parity.js",
@@ -59,7 +62,7 @@ self.addEventListener("fetch", (event) => {
   if (req.method !== "GET") return;
   const url = new URL(req.url);
   if (url.origin !== self.location.origin) return;
-  if (url.pathname.startsWith("/drive/v3/") || url.pathname.startsWith("/upload/")) return;
+  if (url.pathname.startsWith("/api/") || url.pathname.startsWith("/drive/v3/") || url.pathname.startsWith("/upload/")) return;
 
   if (url.pathname.endsWith("/pwa_config.json")) {
     event.respondWith(

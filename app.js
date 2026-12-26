@@ -2331,7 +2331,12 @@
       if (btnRes) btnRes.hidden = true;
       const img = document.getElementById("pwa-listen-img");
       const pBadge = document.getElementById("pwa-listen-panel-badge");
-      if (unpacked.panels[0] && unpacked.panels[0].image_url) img.src = unpacked.panels[0].image_url;
+      if (unpacked.panels[0] && unpacked.panels[0].image_url) {
+        img.src = unpacked.panels[0].image_url;
+        window.AkiV54Player?.syncBlurBgFromListenImg(unpacked.panels[0].image_url);
+      }
+      window.AkiV54Player?.exitPocketSession?.();
+      window.AkiV54Player?.onChapterLoaded?.(ch);
       if (pBadge) {
         pBadge.hidden = unpacked.panels.length === 0;
         if (unpacked.panels.length) pBadge.textContent = `🖼 Tranh 1 / ${unpacked.panels.length}`;
@@ -2420,10 +2425,12 @@
 
     startPwaWordLoop(audio) {
       this.stopPwaWordLoop();
+      if (this.audioOnlyMode) return;
       if (!audio || !this._pwaWordTimings || !this._pwaWordTimings.length) return;
       const tick = () => {
-        if (audio.paused || audio.ended) return;
+        if (audio.paused || audio.ended || this.audioOnlyMode) return;
         const cur = Number(audio.currentTime || 0);
+        window.AkiV54Player?.updateCinemaThreeLine?.(cur, false);
         let hit = -1;
         for (let i = 0; i < this._pwaWordTimings.length; i++) {
           const w = this._pwaWordTimings[i];
@@ -2450,13 +2457,19 @@
       const arr = this.activeUnpacked.panels;
       this.activePanelIdx = Math.max(0, Math.min(arr.length - 1, idx));
       const p = arr[this.activePanelIdx];
+      const dimTag = p.dimension_tier ? ` · ${p.dimension_tier}` : "";
+      document.getElementById("pwa-cinema-counter").textContent = `${this.activePanelIdx + 1} / ${arr.length}${dimTag}`;
+      if (this.audioOnlyMode) {
+        if (this._depthRenderer) this._depthRenderer.stop();
+        return;
+      }
       const imgEl = document.getElementById("pwa-cinema-img");
       const canvasEl = document.getElementById("pwa-cinema-depth-canvas");
       if (p.depth_url && canvasEl && window.V40DepthRenderer) {
         if (!this._depthRenderer) this._depthRenderer = new window.V40DepthRenderer(canvasEl);
         const dStr = Number(p.depth_strength || (p.dimension_tier === "3D" ? 1.2 : (p.dimension_tier === "2D" ? 0.35 : 0.85)));
         if (typeof this._depthRenderer.setStrength === "function") {
-          this._depthRenderer.setStrength(dStr);
+          this._depthRenderer.setStrength(dStr, p.dimension_tier || "2.5D");
         } else if ("strength" in this._depthRenderer) {
           this._depthRenderer.strength = 0.025 * Math.max(0.3, Math.min(1.4, dStr));
         }
@@ -2471,8 +2484,6 @@
         if (canvasEl) canvasEl.hidden = true;
         if (imgEl) { imgEl.hidden = false; imgEl.src = p.image_url || "./icon.svg"; }
       }
-      const dimTag = p.dimension_tier ? ` · ${p.dimension_tier}` : "";
-      document.getElementById("pwa-cinema-counter").textContent = `${this.activePanelIdx + 1} / ${arr.length}${dimTag}`;
       const l0 = (p.lines && p.lines[0]) || null;
       document.getElementById("pwa-cinema-speaker").textContent = l0
         ? (l0.speaker ? nfc(`🎭 ${l0.speaker} (${l0.voice_name || "VieNeu"})`) : nfc(`🎙 Người dẫn chuyện · ${l0.voice_name || "Piper Ngọc Ngạn"}`))
@@ -2493,7 +2504,7 @@
         badge.textContent = `🖼 Tranh ${idx + 1} / ${panels.length}`;
       }
       if (idx !== this.activePanelIdx) this.showPanel(idx);
-      if (!this.listenArtSync) return;
+      if (this.audioOnlyMode || !this.listenArtSync) return;
       if (!force && idx === this.activeListenPanelIdx) return;
       this.activeListenPanelIdx = idx;
       const targetUrl = panels[idx] && panels[idx].image_url;
@@ -2504,11 +2515,13 @@
         pre.onload = () => {
           if (this.activeListenPanelIdx === idx) {
             imgEl.src = targetUrl;
+            window.AkiV54Player?.syncBlurBgFromListenImg(targetUrl);
             window.requestAnimationFrame(() => imgEl.classList.remove("is-fading"));
           }
         };
         pre.onerror = () => {
           imgEl.src = targetUrl;
+          window.AkiV54Player?.syncBlurBgFromListenImg(targetUrl);
           imgEl.classList.remove("is-fading");
         };
         pre.src = targetUrl;
@@ -2538,6 +2551,7 @@
       if (found < 0 || (!forceArt && found === this.activeLineIdx)) return;
       this.activeLineIdx = found;
       const lt = timings[found];
+      window.AkiV54Player?.updateCinemaThreeLine?.(curSec, false);
       document.getElementById("pwa-voice-chip").textContent = lt.speaker ? nfc(`🎭 ${lt.speaker}`) : nfc(`🎙 ${lt.voice_name || "Piper Ngọc Ngạn"}`);
       this.syncActiveVoiceToRatingCard(lt);
       const useRaw = this._pwaWordTimings && this._pwaWordTimings.length > 0;

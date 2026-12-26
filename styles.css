@@ -99,8 +99,18 @@ img { max-width: 100%; display: block; }
 /* Listen */
 .listen-grid { max-width: 1100px; margin: 0 auto; padding: 18px 14px 90px; display: grid; grid-template-columns: minmax(300px, 420px) 1fr; gap: 18px; }
 .listen-card, .karaoke-card { background: var(--surface); border: 1px solid var(--border); border-radius: 16px; padding: 16px; display: flex; flex-direction: column; gap: 12px; min-width: 0; }
-.art-wrap { position: relative; aspect-ratio: 4/3; border-radius: 12px; overflow: hidden; background: var(--bg); }
-.art-wrap img { width: 100%; height: 100%; object-fit: cover; }
+.art-wrap { position: relative; aspect-ratio: 3/2; border-radius: 12px; overflow: hidden; background: #080c14; display: flex; align-items: center; justify-content: center; }
+.art-wrap img:not(.art-blur-bg) { position: relative; z-index: 2; width: 100%; height: 100%; object-fit: contain; }
+.art-wrap.is-cover img:not(.art-blur-bg) { object-fit: cover; }
+.art-blur-bg { display: none; position: absolute; inset: -16px; width: calc(100% + 32px); height: calc(100% + 32px); object-fit: cover; filter: blur(18px) brightness(0.45); transform: scale(1.06); z-index: 1; pointer-events: none; }
+.art-wrap.has-ambient-blur .art-blur-bg { display: block; }
+.listen-stage-header { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 6px 8px; border-bottom: 1px solid var(--border); background: rgba(10, 14, 22, 0.55); flex-wrap: wrap; }
+.listen-stage-titles { display: flex; align-items: center; gap: 8px; min-width: 0; flex: 1 1 180px; }
+.listen-stage-titles h2 { margin: 0; font-size: 13.5px; line-height: 1.25; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.listen-stage-toggles { display: flex; align-items: center; gap: 4px; flex-shrink: 0; }
+.btn-xs { min-height: 30px; padding: 3px 7px; font-size: 11px; border-radius: 8px; }
+.voice-chip.inline-compact { position: static; padding: 2px 7px; font-size: 11px; white-space: nowrap; flex-shrink: 0; }
+.v54-sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0,0,0,0); border: 0; }
 .voice-chip { position: absolute; left: 10px; bottom: 10px; background: rgba(10, 14, 22, 0.86); color: #f6dfad; padding: 4px 10px; border-radius: 999px; font-size: 12px; font-weight: 700; }
 .voice-chip.inline { position: static; display: inline-block; margin-bottom: 6px; }
 .time-row { display: flex; justify-content: space-between; font-size: 12.5px; color: var(--muted); font-variant-numeric: tabular-nums; }
@@ -938,9 +948,10 @@ html[data-theme="amber"] body {
 }
 @keyframes v48KenBurns {
   0% { transform: scale(1.0) translate(0, 0); }
-  100% { transform: scale(1.06) translate(-1.2%, -0.8%); }
+  100% { transform: scale(1.032) translate(-0.4%, 0.4%); }
 }
 .v48-kenburns {
+  transform-origin: 50% 28%;
   animation: v48KenBurns 14s ease-in-out infinite alternate;
 }
 
@@ -1088,8 +1099,123 @@ html[data-theme="amber"] body {
   border-top: 1px solid rgba(255,255,255,0.08);
 }
 
-/* iPhone & Mobile Single-Screen Layout: Image directly touches Reading Text, Transport below, Speed/EQ/Rating tucked beneath! */
-@media (max-width: 860px) {
+/* === V54.0A: 3-Line Fixed-Height Zero-CLS Cinema Subtitle & Audio-Only Card === */
+.v54-cinema-sub3 {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  height: 168px;
+  min-height: 168px;
+  max-height: 168px;
+  overflow: hidden;
+  contain: layout size;
+  margin-top: 4px;
+}
+.v54-sub3-row {
+  width: 100%;
+  box-sizing: border-box;
+  border-radius: 8px;
+  padding: 4px 10px;
+  margin: 0;
+  font-family: var(--read-family, Georgia, serif);
+  text-align: left;
+  overflow: hidden;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+}
+.v54-sub3-prev, .v54-sub3-next {
+  height: 44px;
+  min-height: 44px;
+  max-height: 44px;
+  font-size: 13px;
+  line-height: 1.32;
+  color: rgba(226, 232, 240, 0.56);
+  background: rgba(255, 255, 255, 0.03);
+  border: 1px solid rgba(255, 255, 255, 0.06);
+  cursor: pointer;
+  -webkit-line-clamp: 2;
+}
+.v54-sub3-prev:active, .v54-sub3-next:active { background: rgba(229, 184, 105, 0.14); color: #f8fafc; }
+.v54-sub3-prev.is-empty, .v54-sub3-next.is-empty { opacity: 0.25; cursor: default; }
+.v54-sub3-cur {
+  height: 76px;
+  min-height: 76px;
+  max-height: 76px;
+  font-size: clamp(15px, 2.0vw, 18px);
+  font-weight: 600;
+  line-height: 1.42;
+  color: #ffffff;
+  background: rgba(229, 184, 105, 0.12);
+  border: 1px solid rgba(229, 184, 105, 0.42);
+  -webkit-line-clamp: 3;
+}
+.v54-kw { transition: color 0.08s, background 0.08s; border-radius: 4px; padding: 0 1px; }
+.v54-kw.is-spoken { color: #fde68a; }
+.v54-kw.is-now { background: #e5b869; color: #0a0e16; font-weight: 800; padding: 0 3px; }
+.v54-audio-only-banner {
+  background: #05070c;
+  border: 1px solid rgba(229, 184, 105, 0.28);
+  border-radius: 12px;
+  padding: 20px 14px;
+  text-align: center;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+}
+.v54-audio-only-banner[hidden] { display: none !important; }
+.v54-ao-icon { font-size: 32px; line-height: 1; }
+
+/* === V54.0A: 3-Tier Device Breakpoints (Phone <= 600px | Tablet Portrait 601-920px | Tablet Landscape & Desktop) === */
+/* Tier 3: Tablet Landscape (>= 768px landscape) & Desktop (>= 921px) -> 2 Columns */
+@media (min-width: 921px), (min-width: 768px) and (orientation: landscape) {
+  .v512-listen-grid {
+    grid-template-columns: minmax(380px, 48%) 1fr;
+    grid-template-areas:
+      "stage karaoke"
+      "transport karaoke"
+      "secondary karaoke";
+  }
+  .listen-stage-card .art-wrap {
+    aspect-ratio: 3 / 2;
+    max-height: min(52dvh, 500px);
+    width: 100%;
+  }
+}
+
+/* Tier 2: Tablet Portrait (Vivo Pad 3 Pro Portrait ~688-825px CSS) -> 1 Column, Full Uncropped Art */
+@media (min-width: 601px) and (max-width: 920px) and (orientation: portrait) {
+  .v512-listen-grid {
+    grid-template-columns: 1fr;
+    grid-template-areas:
+      "stage"
+      "karaoke"
+      "transport"
+      "secondary";
+    max-width: 820px;
+    padding: 10px 14px 86px;
+    gap: 12px;
+  }
+  .listen-stage-card {
+    padding: 0;
+    border-radius: 14px;
+    overflow: hidden;
+  }
+  .listen-stage-card .art-wrap {
+    aspect-ratio: 3 / 2;
+    width: 100%;
+    height: auto;
+    max-height: min(46dvh, 520px);
+    border-radius: 0;
+  }
+  .v512-listen-grid .karaoke-list {
+    max-height: 28dvh;
+    min-height: 180px;
+  }
+}
+
+/* Tier 1: Phone (iPhone 390x844 & <= 600px) -> 1 Column, ZERO max-height:215px crop! */
+@media (max-width: 600px) {
   .v512-listen-grid {
     grid-template-columns: 1fr;
     grid-template-areas:
@@ -1106,8 +1232,8 @@ html[data-theme="amber"] body {
     overflow: hidden;
   }
   .listen-stage-card .art-wrap {
-    aspect-ratio: 16 / 10;
-    max-height: 215px;
+    aspect-ratio: 3 / 2;
+    max-height: 36dvh;
     width: 100%;
     border-radius: 0;
   }
@@ -1121,8 +1247,8 @@ html[data-theme="amber"] body {
     font-size: 12.5px;
   }
   .v512-listen-grid .karaoke-list {
-    max-height: 215px;
-    min-height: 150px;
+    max-height: 205px;
+    min-height: 145px;
     gap: 4px;
   }
   .v512-listen-grid .k-line {
@@ -1153,7 +1279,6 @@ html[data-theme="amber"] body {
     padding: 8px 10px;
     gap: 8px;
   }
-  /* Compact iPhone Cinema so Artwork + Story Sentences sit tightly together in 1 viewport */
   .cinema-bar {
     padding: 6px 8px;
     gap: 6px;
@@ -1175,10 +1300,13 @@ html[data-theme="amber"] body {
     flex: 0 0 auto;
     padding: 6px 6px 4px;
     gap: 6px;
+    background: #080c14;
   }
   .cinema-frame img, .cinema-frame .pwa-depth-canvas {
-    max-height: 34vh;
+    max-height: 34dvh;
     width: auto;
+    max-width: calc(100% - 82px);
+    object-fit: contain;
   }
   .cinema-arrow {
     min-width: 34px;
@@ -1186,11 +1314,7 @@ html[data-theme="amber"] body {
     font-size: 20px;
   }
   .cinema-sub {
-    padding: 8px 12px 74px;
-  }
-  .cinema-sub p {
-    font-size: 15.5px;
-    line-height: 1.5;
+    padding: 8px 10px 72px;
   }
   .pwa-sub-top.compact {
     margin-bottom: 4px;

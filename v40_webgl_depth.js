@@ -143,11 +143,26 @@
       this.texDepth = this.uploadTexture(1, depImg, this.texDepth);
       this.gl.uniform1i(this.uImage, 0);
       this.gl.uniform1i(this.uDepth, 1);
-      this.gl.uniform1f(this.uScale, 0.032);
-      this.gl.uniform1f(this.uZoom, 1.045);
+      // ADR-V54 M02: Pixel-safe zoom cap (1.028 for 2D/2.5D pixel tiers, 1.036 for 3D) to avoid clipping heads/edges
+      const isPixelTier = this._tier === "2D" || this._tier === "2.5D";
+      const safeScale = this._customScale != null ? this._customScale : (isPixelTier ? 0.022 : 0.028);
+      const safeZoom = isPixelTier ? 1.028 : 1.036;
+      this.gl.uniform1f(this.uScale, safeScale);
+      this.gl.uniform1f(this.uZoom, safeZoom);
 
       this.start();
       return true;
+    }
+
+    setStrength(strength, tier) {
+      if (tier) this._tier = String(tier);
+      const isPixelTier = this._tier === "2D" || this._tier === "2.5D";
+      const clamped = Math.max(0.3, Math.min(1.25, Number(strength || 0.85)));
+      this._customScale = (isPixelTier ? 0.020 : 0.026) * clamped;
+      if (this.gl && this.uScale && this.uZoom) {
+        this.gl.uniform1f(this.uScale, this._customScale);
+        this.gl.uniform1f(this.uZoom, isPixelTier ? 1.028 : 1.036);
+      }
     }
 
     setPointer(nx, ny) {
