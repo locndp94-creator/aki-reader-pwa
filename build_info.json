@@ -1,0 +1,12 @@
+{
+  "app_version": "V54.5",
+  "schema_version": "cursor.v2",
+  "build_hash": "v545-20261226-pmr",
+  "codename": "Pre-Mass-Render Gate (One Story Cursor · Wall-Clock Sleep · 6-Ch Pocket · Cross-Device Sync)",
+  "built_at": "2026-12-26T23:05:00+07:00",
+  "official_pwa_origin": "https://aki-reader-pwa.aki-reader-cloud-auth-broker.workers.dev",
+  "pc_origin": "http://127.0.0.1:18530",
+  "worker_origin": "http://127.0.0.1:18531",
+  "gcp_project_number": "64075694030",
+  "drive_scope": "https://www.googleapis.com/auth/drive.file"
+}

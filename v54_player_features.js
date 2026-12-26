@@ -1,10 +1,9 @@
-/* AKI Reader V54.0A + V54.0B — Cloud PWA Display, 3-Line Cinema (0 CLS), Audio-Only, Continuous Session & 60m Idle Auto-Off
- * Strictly CSP 'self', zero CDN, zero audio.volume fade-out on iOS, zero visibilitychange idle reset.
+/* AKI Reader V54.5 — Display Controls, Zero-CLS 3-Line Cinema, Audio-Only, Low-Memory ZIP_STORED Blob.slice Pocket Session (6-ch ~100m) & Wall-Clock Sleep Countdown Timer
+ * Strictly CSP 'self', zero CDN, zero 60m inactivity hack, zero audio.volume fade-out on iOS, zero full-file fflate.unzipSync RAM duplication for ZIP_STORED .akisession.
  */
 (function (global) {
   "use strict";
 
-  const IDLE_LIMIT_MS_DEFAULT = 60 * 60 * 1000; // 60 continuous minutes without genuine user interaction
   const IS_IOS = /iPhone|iPad|iPod/i.test(navigator.userAgent || "") ||
     (navigator.platform === "MacIntel" && Number(navigator.maxTouchPoints || 0) > 1);
 
@@ -26,16 +25,86 @@
     return { w, h, dpr, ori: isPortrait ? "portrait" : "landscape", tier };
   }
 
+  /**
+   * V54.5 Track B.4 — Low-Memory ZIP_STORED Reader for `.akisession` (6 chapters ≈ 90 MB):
+   * 1. Reads ONLY the tail <= 65 KB of Blob/File to locate EOCD (0x06054b50) & Central Directory (0x02014b50).
+   * 2. Reads ONLY the exact 30-byte Local File Header (0x04034b50) at `localHeaderOffset` to compute
+   *    `dataStart = localHeaderOffset + 30 + lfhNameLen + lfhExtraLen` (handles LFH extraLen != CD extraLen!).
+   * 3. Verifies ZIP_STORED (`method === 0`), size bounds, and MP4 `ftyp` header magic on `session_audio.m4a`,
+   *    returning a sliced Blob (`packBlob.slice(dataStart, dataStart + size, "audio/mp4")`) to avoid
+   *    allocating a duplicate 90 MB Uint8Array via `fflate.unzipSync`!
+   */
+  async function parseStoredZipFromBlob(packBlob) {
+    const total = packBlob.size;
+    if (total < 22) throw new Error("Tệp .akisession quá nhỏ hoặc bị cắt cụt.");
+    const tailSize = Math.min(total, 65557);
+    const tailOffset = total - tailSize;
+    const tailBuf = await packBlob.slice(tailOffset, total).arrayBuffer();
+    const tv = new DataView(tailBuf);
+
+    // Search backwards for End of Central Directory signature 0x06054b50
+    let eocdPos = -1;
+    for (let i = tailSize - 22; i >= 0; i--) {
+      if (tv.getUint32(i, true) === 0x06054b50) {
+        eocdPos = i;
+        break;
+      }
+    }
+    if (eocdPos < 0) throw new Error("Không tìm thấy EOCD trong tệp .akisession.");
+
+    const cdEntries = tv.getUint16(eocdPos + 10, true);
+    const cdSize = tv.getUint32(eocdPos + 12, true);
+    const cdOffset = tv.getUint32(eocdPos + 16, true);
+    if (cdOffset + cdSize > total) throw new Error("Central Directory vượt quá kích thước .akisession.");
+
+    const cdBuf = await packBlob.slice(cdOffset, cdOffset + cdSize).arrayBuffer();
+    const cdv = new DataView(cdBuf);
+    const dec = new TextDecoder("utf-8");
+    const entries = {};
+    let pos = 0;
+
+    for (let n = 0; n < cdEntries && pos + 46 <= cdSize; n++) {
+      if (cdv.getUint32(pos, true) !== 0x02014b50) break;
+      const method = cdv.getUint16(pos + 10, true);
+      const crc32 = cdv.getUint32(pos + 16, true);
+      const compSize = cdv.getUint32(pos + 20, true);
+      const uncompSize = cdv.getUint32(pos + 24, true);
+      const nameLen = cdv.getUint16(pos + 28, true);
+      const extraLen = cdv.getUint16(pos + 30, true);
+      const commentLen = cdv.getUint16(pos + 32, true);
+      const localOffset = cdv.getUint32(pos + 42, true);
+      const name = dec.decode(new Uint8Array(cdBuf, pos + 46, nameLen));
+
+      // Read exact 30-byte Local File Header to compute true dataStart!
+      const lfhBuf = await packBlob.slice(localOffset, localOffset + 30).arrayBuffer();
+      const lfhv = new DataView(lfhBuf);
+      if (lfhv.getUint32(0, true) !== 0x04034b50) {
+        throw new Error(`Local File Header không hợp lệ cho ${name}`);
+      }
+      const lfhNameLen = lfhv.getUint16(26, true);
+      const lfhExtraLen = lfhv.getUint16(28, true);
+      const dataStart = localOffset + 30 + lfhNameLen + lfhExtraLen;
+      if (dataStart + compSize > total) {
+        throw new Error(`Dữ liệu ${name} bị cắt cụt trong .akisession.`);
+      }
+      entries[name] = { name, method, crc32, compSize, uncompSize, localOffset, dataStart };
+      pos += 46 + nameLen + extraLen + commentLen;
+    }
+    return entries;
+  }
+
   const AkiV54Player = {
     artCoverMode: false,
     ambientBlurOn: false,
     audioOnlyMode: false,
     _sub3Chunks: [],
     _lastSub3ChunkIdx: -1,
-    _lastUserTouchAt: Date.now(),
-    _idleLimitMs: IDLE_LIMIT_MS_DEFAULT,
+    // V54.5 Wall-Clock Sleep Countdown Timer (replaces 60m inactivity auto-off!)
+    _sleepMode: "off",            // "off" | "mins" | "chapter"
+    _sleepDeadlineMs: 0,          // epoch ms when timer expires (wall-clock)
+    _sleepFgTimer: null,          // foreground fallback timeout
     _pendingSentenceStopEndSec: null,
-    _isAutoChapterTransition: false,
+    _sleepTargetChapterNum: 0,    // locked chapter for "Hết chương" mode inside 6-ch .akisession
     _wakeLockSentinel: null,
     _activePocketSession: null,
     _pocketAudioBlobUrl: "",
@@ -46,37 +115,35 @@
       if (this._inited) return;
       this._inited = true;
 
-      // Load saved preferences (default: contain=true, ambientBlur=false on iOS/mobile)
       this.artCoverMode = localStorage.getItem("aki_v54_art_cover") === "1";
-      this.ambientBlurOn = IS_IOS ? (localStorage.getItem("aki_v54_ambient_blur") === "1") : (localStorage.getItem("aki_v54_ambient_blur") === "1");
+      this.ambientBlurOn = localStorage.getItem("aki_v54_ambient_blur") === "1";
       this.audioOnlyMode = localStorage.getItem("aki_v54_audio_only") === "1";
 
       this.bindDisplayToggles();
       this.bindViewportTelemetry();
       this.bindCinemaSub3Clicks();
-      this.bindAudioOnlyAndIdleGuard();
+      this.bindAudioOnlyAndSleepTimer();
       this.bindPocketSessionButton();
 
       this.applyDisplayClasses();
       this.applyAudioOnlyUI();
+      this.updateSleepCountdownUI();
     },
 
     getApp() {
-      return global.AkiCloudPWA || null;
+      return global.AkiPWA || global.AkiCloudPWA || null;
     },
 
     bindDisplayToggles() {
       const btnFit = document.getElementById("btn-pwa-art-fit");
       const btnBlur = document.getElementById("btn-pwa-art-blur");
       btnFit?.addEventListener("click", () => {
-        this.markGenuineInteraction("ui_art_fit");
         this.artCoverMode = !this.artCoverMode;
         localStorage.setItem("aki_v54_art_cover", this.artCoverMode ? "1" : "0");
         this.applyDisplayClasses();
         this.getApp()?.toast?.(this.artCoverMode ? "🖼 Tràn khung (Cover)" : "⛶ Khít tranh (100% không cắt)");
       });
       btnBlur?.addEventListener("click", () => {
-        this.markGenuineInteraction("ui_art_blur");
         this.ambientBlurOn = !this.ambientBlurOn;
         localStorage.setItem("aki_v54_ambient_blur", this.ambientBlurOn ? "1" : "0");
         this.applyDisplayClasses();
@@ -97,9 +164,7 @@
         btnFit.classList.toggle("is-active", !this.artCoverMode);
         btnFit.textContent = this.artCoverMode ? "⛶ Tràn" : "⛶ Khít";
       }
-      if (btnBlur) {
-        btnBlur.classList.toggle("is-active", this.ambientBlurOn);
-      }
+      if (btnBlur) btnBlur.classList.toggle("is-active", this.ambientBlurOn);
     },
 
     syncBlurBgFromListenImg(srcOverride) {
@@ -107,7 +172,7 @@
       const blur = document.getElementById("pwa-listen-art-blur");
       if (!blur) return;
       const src = srcOverride || (img && img.src) || "";
-      if (this.ambientBlurOn && src) {
+      if (this.ambientBlurOn && !this.audioOnlyMode && src) {
         if (blur.src !== src) blur.src = src;
       } else {
         blur.removeAttribute("src");
@@ -126,7 +191,7 @@
       window.addEventListener("orientationchange", () => window.setTimeout(update, 150), { passive: true });
     },
 
-    // === M04: Zero-CLS 3-Line Cinema Subtitle ===
+    // === Zero-CLS 3-Line Cinema Subtitle ===
     bindCinemaSub3Clicks() {
       const prevBtn = document.getElementById("pwa-cinema-line-prev");
       const nextBtn = document.getElementById("pwa-cinema-line-next");
@@ -134,7 +199,6 @@
         if (!btn || btn.disabled) return;
         const sec = Number(btn.dataset.seekSec);
         if (!Number.isFinite(sec) || sec < 0) return;
-        this.markGenuineInteraction("cinema_sub3_seek");
         const audio = document.getElementById("pwa-audio");
         if (audio && audio.src) {
           audio.currentTime = sec;
@@ -149,6 +213,9 @@
     onChapterLoaded(ch) {
       this._pendingSentenceStopEndSec = null;
       this._lastSub3ChunkIdx = -1;
+      if (this._sleepMode === "chapter" && ch && ch.chapter_number) {
+        this._sleepTargetChapterNum = Number(ch.chapter_number);
+      }
       const timings = (ch && ch.line_timings) || [];
       const wTimings = (ch && ch.word_timings) || [];
       if (global.AkiV54Sub3) {
@@ -182,13 +249,6 @@
       }
     },
 
-    // === M05 & M07: Audio-Only Mode + 60-Minute Inactivity Auto-Off ===
-    markGenuineInteraction(source) {
-      if (this._isAutoChapterTransition) return;
-      this._lastUserTouchAt = Date.now();
-      this._pendingSentenceStopEndSec = null;
-    },
-
     async releaseWakeLock() {
       try {
         if (this._wakeLockSentinel) {
@@ -198,6 +258,7 @@
       } catch (_) {}
     },
 
+    // === Audio-Only Mode (Pure <audio>, kills WebGL / rAF / image decode cleanly!) ===
     setAudioOnlyMode(on) {
       const next = Boolean(on);
       this.audioOnlyMode = next;
@@ -206,7 +267,6 @@
       if (app) {
         app.audioOnlyMode = next;
         if (next) {
-          // Stop WebGL 2.5D Depth, Ken Burns, word-loop rAF & force pure <audio> bypass
           try { app._depthRenderer?.stop?.(); } catch (_) {}
           try { app.stopPwaWordLoop?.(); } catch (_) {}
           const eqSel = document.getElementById("pwa-eq");
@@ -215,7 +275,6 @@
           if (ambSel && ambSel.value !== "off") { ambSel.value = "off"; ambSel.dispatchEvent(new Event("change")); }
           this.releaseWakeLock();
         } else {
-          // Restore artwork cleanly for current audio timestamp
           const audio = document.getElementById("pwa-audio");
           if (audio) {
             app.syncListenPanel?.(Number(audio.currentTime || 0), Number(audio.duration || 0), true);
@@ -224,8 +283,9 @@
         }
       }
       this.applyAudioOnlyUI();
+      this.syncBlurBgFromListenImg();
       app?.toast?.(next
-        ? "🎧 Đã bật Chỉ phát âm thanh (tắt ảnh/WebGL, khóa màn hình vẫn phát; tự dừng cuối câu sau 60 phút không chạm)."
+        ? "🎧 Đã bật Chỉ phát âm thanh (tắt ảnh & WebGL, dùng <audio> thuần để khóa màn hình bền bỉ hơn)."
         : "🖼 Đã bật lại hiển thị tranh & hiệu ứng.");
     },
 
@@ -251,63 +311,168 @@
       if (cinImg && on) cinImg.classList.remove("v48-kenburns");
     },
 
-    bindAudioOnlyAndIdleGuard() {
-      const toggle = () => {
-        this.markGenuineInteraction("audio_only_toggle");
-        this.setAudioOnlyMode(!this.audioOnlyMode);
-      };
-      document.getElementById("btn-pwa-audio-only")?.addEventListener("click", toggle);
-      document.getElementById("btn-pwa-cinema-audio-only")?.addEventListener("click", toggle);
-      document.getElementById("btn-pwa-exit-audio-only")?.addEventListener("click", () => {
-        this.markGenuineInteraction("audio_only_exit");
-        this.setAudioOnlyMode(false);
-      });
-      document.getElementById("btn-pwa-cinema-exit-ao")?.addEventListener("click", () => {
-        this.markGenuineInteraction("audio_only_exit");
-        this.setAudioOnlyMode(false);
-      });
+    // === V54.5 Track B.5 — Wall-Clock Sleep Countdown Timer (Tắt · 15 · 30 · 45 · 60 · 90 · Hết chương + "+10p" + Mốc Ngủ) ===
+    setSleepMode(val) {
+      const app = this.getApp();
+      const raw = String(val || "0");
+      window.clearTimeout(this._sleepFgTimer);
+      this._sleepFgTimer = null;
+      this._pendingSentenceStopEndSec = null;
 
-      // Genuine user interaction listeners ONLY — NEVER reset on visibilitychange!
-      ["pointerdown", "touchstart", "keydown"].forEach((evName) => {
-        window.addEventListener(evName, () => this.markGenuineInteraction(evName), { passive: true, capture: true });
-      });
+      // Keep dropdowns in sync (Listen & Cinema)
+      const sel1 = document.getElementById("pwa-sleep");
+      const sel2 = document.getElementById("pwa-cinema-sleep");
+      if (sel1 && sel1.value !== raw) sel1.value = raw;
+      if (sel2 && sel2.value !== raw) sel2.value = raw;
 
-      // Hook MediaSession explicit lockscreen actions (when user actively skips/seeks on lockscreen)
-      const audio = document.getElementById("pwa-audio");
-      if (audio) {
-        audio.addEventListener("timeupdate", () => {
-          const cur = Number(audio.currentTime || 0);
-          this.onTimeUpdate(cur, Number(audio.duration || 0));
-        });
+      if (raw === "0" || raw === "off") {
+        this._sleepMode = "off";
+        this._sleepDeadlineMs = 0;
+        this._sleepTargetChapterNum = 0;
+        if (app) app.sleepUntilChapterEnd = false;
+        this.updateSleepCountdownUI();
+        app?.toast?.("🌙 Đã tắt hẹn giờ ngủ.");
+        return;
       }
+
+      // Save Sleep Start Mark so user can return to where they set the timer!
+      this.saveSleepMark("timer_start");
+
+      if (raw === "chapter") {
+        this._sleepMode = "chapter";
+        this._sleepDeadlineMs = 0;
+        this._sleepTargetChapterNum = this.getCurrentChapterNumber();
+        if (app) app.sleepUntilChapterEnd = !this._activePocketSession;
+        this.updateSleepCountdownUI();
+        app?.toast?.(`🌙 Đã hẹn dừng êm khi hết Ch.${this._sleepTargetChapterNum || "hiện tại"}!`);
+        return;
+      }
+
+      const mins = Math.max(1, Number(raw) || 0);
+      this._sleepMode = "mins";
+      this._sleepDeadlineMs = Date.now() + mins * 60 * 1000;
+      if (app) app.sleepUntilChapterEnd = false;
+      this._scheduleForegroundCheck();
+      this.updateSleepCountdownUI();
+      app?.toast?.(`🌙 Đã hẹn giờ tắt sau ${mins} phút (dừng êm cuối câu · wall-clock).`);
     },
 
-    onTimeUpdate(curSec, durSec) {
-      // 1. Update 3-line Cinema subtitle & Pocket Session chapter tracking
-      if (this._activePocketSession) {
-        this.syncPocketSessionPosition(curSec);
+    extendSleepTimer(extraMins) {
+      const addMs = Math.max(1, Number(extraMins || 10)) * 60 * 1000;
+      if (this._sleepMode !== "mins" || !this._sleepDeadlineMs) {
+        this._sleepMode = "mins";
+        this._sleepDeadlineMs = Date.now() + addMs;
+      } else {
+        this._sleepDeadlineMs = Math.max(Date.now(), this._sleepDeadlineMs) + addMs;
       }
-      if (!this.audioOnlyMode) {
-        this.updateCinemaThreeLine(curSec, false);
-      }
+      this._pendingSentenceStopEndSec = null;
+      this._scheduleForegroundCheck();
+      this.updateSleepCountdownUI();
+      this.getApp()?.toast?.(`🌙 Đã cộng thêm +${extraMins || 10} phút hẹn giờ tắt.`);
+    },
 
-      // 2. Check 60-minute continuous inactivity auto-off (wall-clock inside ontimeupdate, ZERO setTimeout reliance, ZERO volume fade!)
-      const audio = document.getElementById("pwa-audio");
-      if (!audio || audio.paused) return;
-      const idleMs = Date.now() - this._lastUserTouchAt;
-      const remSec = Math.max(0, Math.ceil((this._idleLimitMs - idleMs) / 1000));
-      const remText = `⏱ Tự tắt cuối câu sau ${fmtMMSS(remSec)} không chạm (best-effort PWA nền)`;
+    _scheduleForegroundCheck() {
+      window.clearTimeout(this._sleepFgTimer);
+      if (this._sleepMode !== "mins" || !this._sleepDeadlineMs) return;
+      const delay = Math.max(500, this._sleepDeadlineMs - Date.now() + 150);
+      this._sleepFgTimer = window.setTimeout(() => {
+        const audio = document.getElementById("pwa-audio");
+        if (audio) this.checkSleepDeadline(Number(audio.currentTime || 0), "fg_timeout");
+      }, Math.min(delay, 2147483000));
+    },
+
+    getCurrentChapterNumber() {
+      if (this._activePocketSession && this._pocketLastReportedChapter > 0) {
+        return this._pocketLastReportedChapter;
+      }
+      const app = this.getApp();
+      const act = app && (app.activeChapterMeta || app.activeChapter);
+      return Number((act && act.chapter_number) || 0);
+    },
+
+    saveSleepMark(reason) {
+      try {
+        const app = this.getApp();
+        const audio = document.getElementById("pwa-audio");
+        const curSec = Number(audio?.currentTime || 0);
+        let chNum = this.getCurrentChapterNumber();
+        let localSec = curSec;
+        if (this._activePocketSession && Array.isArray(this._activePocketSession.segments)) {
+          const seg = this._activePocketSession.segments.find((s) => curSec >= Number(s.start_sec) - 0.1 && curSec < Number(s.end_sec));
+          if (seg) {
+            chNum = Number(seg.chapter);
+            localSec = Math.max(0, curSec - Number(seg.start_sec || 0));
+          }
+        }
+        localStorage.setItem("aki_pwa_sleep_mark", JSON.stringify({
+          book_id: app?.getActiveBookId?.() || "",
+          chapter: chNum,
+          sec: Math.max(0, localSec - 5),
+          reason: reason || "sleep",
+          saved_at: new Date().toISOString(),
+        }));
+        const btnSleepMark = document.getElementById("btn-pwa-sleep-mark");
+        if (btnSleepMark) btnSleepMark.hidden = false;
+      } catch (_) {}
+    },
+
+    updateSleepCountdownUI() {
       const aoEl = document.getElementById("pwa-ao-idle-status");
       const cinAoEl = document.getElementById("pwa-cinema-ao-idle");
       const cinPill = document.getElementById("pwa-cinema-idle-pill");
-      if (aoEl) aoEl.textContent = remText;
-      if (cinAoEl) cinAoEl.textContent = remText;
-      if (cinPill) {
-        cinPill.hidden = !this.audioOnlyMode && remSec > 900;
-        cinPill.textContent = `⏱ ${fmtMMSS(remSec)}`;
+      const listenBadge = document.getElementById("pwa-sleep-countdown-pill");
+      const plus10Listen = document.getElementById("btn-pwa-sleep-plus10");
+      const plus10Cin = document.getElementById("btn-pwa-cinema-sleep-plus10");
+
+      let txt = "🌙 Hẹn giờ tắt: Đang tắt (chọn 15p–90p hoặc Hết chương)";
+      let shortTxt = "";
+      let active = false;
+
+      if (this._sleepMode === "chapter") {
+        active = true;
+        txt = `🌙 Hẹn tắt: Dừng êm cuối Ch.${this._sleepTargetChapterNum || "hiện tại"}`;
+        shortTxt = `🌙 Hết Ch.${this._sleepTargetChapterNum || ""}`;
+      } else if (this._sleepMode === "mins" && this._sleepDeadlineMs > 0) {
+        active = true;
+        const remSec = Math.max(0, Math.ceil((this._sleepDeadlineMs - Date.now()) / 1000));
+        txt = `🌙 Hẹn giờ tắt: còn ${fmtMMSS(remSec)} (dừng êm cuối câu · wall-clock)`;
+        shortTxt = `🌙 ${fmtMMSS(remSec)}`;
       }
 
-      if (idleMs >= this._idleLimitMs) {
+      if (aoEl) aoEl.textContent = txt;
+      if (cinAoEl) cinAoEl.textContent = txt;
+      if (cinPill) { cinPill.hidden = !active; cinPill.textContent = shortTxt; }
+      if (listenBadge) { listenBadge.hidden = !active; listenBadge.textContent = shortTxt; }
+      if (plus10Listen) plus10Listen.hidden = !active;
+      if (plus10Cin) plus10Cin.hidden = !active;
+    },
+
+    checkSleepDeadline(curSec, source) {
+      const audio = document.getElementById("pwa-audio");
+      if (!audio) return;
+      this.updateSleepCountdownUI();
+      if (this._sleepMode === "off") return;
+
+      // Case 1: "Hết chương" inside a 6-chapter `.akisession` -> MUST stop at segments[cur].end_ms, NOT end of 100m pack!
+      if (this._sleepMode === "chapter") {
+        if (this._activePocketSession && Array.isArray(this._activePocketSession.segments)) {
+          const targetCh = this._sleepTargetChapterNum || this._pocketLastReportedChapter;
+          const seg = this._activePocketSession.segments.find((s) => Number(s.chapter) === Number(targetCh));
+          if (seg) {
+            const endSec = Number(seg.end_ms != null ? seg.end_ms / 1000 : seg.end_sec || 0);
+            if (endSec > 0 && curSec >= endSec - 0.12) {
+              this._executeCleanSleepStop(audio, `🌙 Đã dừng êm đúng cuối Ch.${targetCh} trong Gói bỏ túi.`);
+            }
+          }
+        }
+        return;
+      }
+
+      // Case 2: Wall-clock countdown deadline (`15p / 30p / 45p / 60p / 90p`)
+      if (this._sleepMode === "mins" && this._sleepDeadlineMs > 0) {
+        if (Date.now() < this._sleepDeadlineMs) return;
+        if (audio.paused) return; // paused (e.g. phone call); cleared automatically on next manual Play!
+
         const app = this.getApp();
         const timings = this._activePocketSession
           ? (this._activePocketSession.line_timings || [])
@@ -315,35 +480,84 @@
         if (this._pendingSentenceStopEndSec == null) {
           const rawEnd = global.AkiV54Sub3
             ? global.AkiV54Sub3.getActiveLineEndSec(timings, curSec)
-            : (curSec + 0.5);
-          // Clamp so even a very long line stops gracefully within <= 12s
+            : (curSec + 0.4);
           this._pendingSentenceStopEndSec = Math.min(rawEnd, curSec + 12.0);
         }
-        if (curSec >= this._pendingSentenceStopEndSec - 0.08) {
-          // Save sleep mark before pausing cleanly at sentence end!
-          try {
-            localStorage.setItem("aki_pwa_sleep_mark", JSON.stringify({
-              book_id: app?.getActiveBookId?.() || "",
-              chapter: app?.activeChapter?.chapter_number || 0,
-              sec: Math.max(0, curSec - 5),
-              saved_at: new Date().toISOString(),
-            }));
-            const btnSleepMark = document.getElementById("btn-pwa-sleep-mark");
-            if (btnSleepMark) btnSleepMark.hidden = false;
-          } catch (_) {}
-          this._pendingSentenceStopEndSec = null;
-          audio.pause();
-          app?.recordProgress?.(false);
-          app?.toast?.("🌙 Đã tự dừng êm cuối câu sau 60 phút không tương tác.");
+        if (curSec >= this._pendingSentenceStopEndSec - 0.08 || source === "ended") {
+          this._executeCleanSleepStop(audio, "🌙 Đã hết hẹn giờ — tự dừng êm đúng cuối câu (đã lưu Mốc Ngủ).");
         }
       }
     },
 
-    // === M06: Continuous Audio Session ("Gói bỏ túi" 3-5 chapters ≈ 60-90 min) + seekToChapter(ch) ===
+    _executeCleanSleepStop(audio, msg) {
+      const app = this.getApp();
+      this.saveSleepMark("sleep_stop");
+      this._sleepMode = "off";
+      this._sleepDeadlineMs = 0;
+      this._sleepTargetChapterNum = 0;
+      this._pendingSentenceStopEndSec = null;
+      window.clearTimeout(this._sleepFgTimer);
+      if (app) app.sleepUntilChapterEnd = false;
+      const sel1 = document.getElementById("pwa-sleep");
+      const sel2 = document.getElementById("pwa-cinema-sleep");
+      if (sel1) sel1.value = "0";
+      if (sel2) sel2.value = "0";
+      audio.pause();
+      this.updateSleepCountdownUI();
+      app?.recordProgress?.(false);
+      global.AkiV545?.recordCursor?.("sleep_stop");
+      app?.toast?.(msg);
+    },
+
+    bindAudioOnlyAndSleepTimer() {
+      const toggle = () => this.setAudioOnlyMode(!this.audioOnlyMode);
+      document.getElementById("btn-pwa-audio-only")?.addEventListener("click", toggle);
+      document.getElementById("btn-pwa-cinema-audio-only")?.addEventListener("click", toggle);
+      document.getElementById("btn-pwa-exit-audio-only")?.addEventListener("click", () => this.setAudioOnlyMode(false));
+      document.getElementById("btn-pwa-cinema-exit-ao")?.addEventListener("click", () => this.setAudioOnlyMode(false));
+      document.getElementById("btn-pwa-sleep-plus10")?.addEventListener("click", () => this.extendSleepTimer(10));
+      document.getElementById("btn-pwa-cinema-sleep-plus10")?.addEventListener("click", () => this.extendSleepTimer(10));
+      document.getElementById("pwa-cinema-sleep")?.addEventListener("change", (e) => this.setSleepMode(e.target.value));
+
+      const audio = document.getElementById("pwa-audio");
+      if (audio) {
+        // Track B.5 edge case: if interrupted by phone call past sleepDeadlineMs, next manual Play clears expired timer!
+        audio.addEventListener("play", () => {
+          if (this._sleepMode === "mins" && this._sleepDeadlineMs > 0 && Date.now() >= this._sleepDeadlineMs) {
+            this.setSleepMode("0");
+            this.getApp()?.toast?.("🌙 Hẹn giờ cũ đã quá hạn lúc tạm dừng — đã tự hủy để bạn tiếp tục nghe.");
+          }
+        });
+        audio.addEventListener("playing", () => this.checkSleepDeadline(Number(audio.currentTime || 0), "playing"));
+        audio.addEventListener("pause", () => this.checkSleepDeadline(Number(audio.currentTime || 0), "pause"));
+        audio.addEventListener("ended", () => this.checkSleepDeadline(Number(audio.currentTime || 0), "ended"));
+        audio.addEventListener("timeupdate", () => {
+          const cur = Number(audio.currentTime || 0);
+          this.onTimeUpdate(cur, Number(audio.duration || 0));
+        });
+      }
+      document.addEventListener("visibilitychange", () => {
+        if (!document.hidden && audio) this.checkSleepDeadline(Number(audio.currentTime || 0), "visibilitychange");
+      });
+      window.addEventListener("pageshow", () => {
+        if (audio) this.checkSleepDeadline(Number(audio.currentTime || 0), "pageshow");
+      });
+    },
+
+    onTimeUpdate(curSec, durSec) {
+      if (this._activePocketSession) {
+        this.syncPocketSessionPosition(curSec);
+      }
+      if (!this.audioOnlyMode && !document.hidden) {
+        this.updateCinemaThreeLine(curSec, false);
+      }
+      this.checkSleepDeadline(curSec, "timeupdate");
+    },
+
+    // === V54.5 Track B.4 — Continuous 6-Chapter Audio Session (~100-105m) via Low-Memory ZIP_STORED Blob.slice ===
     bindPocketSessionButton() {
       const btn = document.getElementById("btn-pwa-pocket-session");
       btn?.addEventListener("click", async () => {
-        this.markGenuineInteraction("pocket_session_btn");
         await this.openBestPocketSessionForCurrentChapter();
       });
     },
@@ -360,34 +574,35 @@
       const app = this.getApp();
       const sessions = this.getAvailablePocketSessions();
       if (!sessions.length) {
-        app?.toast?.("Chưa có Gói bỏ túi (3–5 chương liên tục) cho sách này — hãy đồng bộ Drive sau khi PC đóng gói.");
+        app?.toast?.("Chưa có Gói bỏ túi 6 chương (~100p) cho sách này — hãy bấm Đồng bộ sau khi PC đóng gói.");
         return false;
       }
-      const curCh = Number((app && app.activeChapter && app.activeChapter.chapter_number) || 0);
+      const act = app && (app.activeChapterMeta || app.activeChapter);
+      const curCh = Number((act && act.chapter_number) || 0);
+      const curAudio = document.getElementById("pwa-audio");
+      const curLocalSec = (!this._activePocketSession && curAudio) ? Number(curAudio.currentTime || 0) : 0;
       const matched = sessions.find((s) => Array.isArray(s.chapters) && s.chapters.includes(curCh)) || sessions[0];
-      return await this.loadPocketSession(matched, curCh);
+      return await this.loadPocketSession(matched, curCh, curLocalSec);
     },
 
-    async loadPocketSession(sessMeta, startChapterNum) {
+    async loadPocketSession(sessMeta, startChapterNum, localSecOffset) {
       const app = this.getApp();
       if (!sessMeta || !app) return false;
       const packFid = sessMeta.pack_file_id || "";
       const packSha = sessMeta.pack_sha256 || "";
-      const cacheKey = `pocket_session::${sessMeta.session_id}`;
       try {
         app.toast(`📦 Đang mở Gói bỏ túi Ch.${sessMeta.chapters[0]}..${sessMeta.chapters[sessMeta.chapters.length - 1]} (${Math.round(sessMeta.duration_min || 0)}p)…`);
-        let arrayBuf = null;
-        // 1. Check CacheStorage / OPFS first
+        let packBlob = null;
         const cache = await caches.open("aki-akichap-offline-v1");
-        const cachedResp = await cache.match(`./_offline/pocket/${encodeURIComponent(sessMeta.session_id)}`);
+        const cacheKey = `./_offline/pocket/${encodeURIComponent(sessMeta.session_id)}`;
+        const cachedResp = await cache.match(cacheKey);
         if (cachedResp) {
           const cachedSha = cachedResp.headers.get("X-AKI-Pack-SHA256") || "";
           if (!packSha || cachedSha === packSha) {
-            arrayBuf = await cachedResp.arrayBuffer();
+            packBlob = await cachedResp.blob();
           }
         }
-        // 2. Fetch from Drive if not cached or invalidated by chapter hash change
-        if (!arrayBuf) {
+        if (!packBlob) {
           const url = packFid
             ? `${app.cfg.apiBase}/drive/v3/files/${encodeURIComponent(packFid)}?alt=media`
             : (sessMeta.pack_url || "");
@@ -399,29 +614,42 @@
           const headers = app.accessToken ? { Authorization: "Bearer " + app.accessToken } : {};
           const resp = await fetch(url, { headers });
           if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
-          arrayBuf = await resp.arrayBuffer();
+          const rawBlob = await resp.blob();
           try {
-            const toCache = new Response(arrayBuf.slice(0), {
+            await cache.put(cacheKey, new Response(rawBlob, {
               headers: { "Content-Type": "application/zip", "X-AKI-Pack-SHA256": packSha },
-            });
-            await cache.put(`./_offline/pocket/${encodeURIComponent(sessMeta.session_id)}`, toCache);
+            }));
           } catch (_) {}
+          packBlob = rawBlob;
         }
 
-        // Unpack ZIP_STORED .akisession via fflate
-        const entries = global.fflate.unzipSync(new Uint8Array(arrayBuf));
-        const manBytes = entries["session_manifest.json"];
-        const audBytes = entries["session_audio.m4a"];
-        if (!manBytes || !audBytes) throw new Error("Gói .akisession thiếu manifest hoặc audio.");
-        const manifest = JSON.parse(new TextDecoder("utf-8").decode(manBytes));
+        // Low-memory ZIP_STORED parser (reads EOCD + 30-byte Local File Header -> Blob.slice, NO 90MB unzipSync copy!)
+        const entries = await parseStoredZipFromBlob(packBlob);
+        const manEntry = entries["session_manifest.json"];
+        const audEntry = entries["session_audio.m4a"];
+        if (!manEntry || !audEntry) throw new Error("Gói .akisession thiếu manifest hoặc audio.");
+        if (manEntry.method !== 0 || audEntry.method !== 0) {
+          throw new Error("Gói .akisession không phải định dạng ZIP_STORED.");
+        }
+
+        // Verify MP4 `ftyp` header magic on sliced audio region before handing to <audio>!
+        const magicBuf = await packBlob.slice(audEntry.dataStart, audEntry.dataStart + 12).arrayBuffer();
+        const magicTag = new TextDecoder("ascii").decode(new Uint8Array(magicBuf, 4, 4));
+        if (magicTag !== "ftyp") {
+          throw new Error(`Audio trong .akisession sai header MP4 (gặp '${magicTag}' thay vì 'ftyp').`);
+        }
+
+        const manText = await packBlob.slice(manEntry.dataStart, manEntry.dataStart + manEntry.compSize).text();
+        const manifest = JSON.parse(manText);
+        const audioSliceBlob = packBlob.slice(audEntry.dataStart, audEntry.dataStart + audEntry.compSize, "audio/mp4");
+
         if (this._pocketAudioBlobUrl) {
           try { URL.revokeObjectURL(this._pocketAudioBlobUrl); } catch (_) {}
         }
-        this._pocketAudioBlobUrl = URL.createObjectURL(new Blob([audBytes], { type: "audio/mp4" }));
+        this._pocketAudioBlobUrl = URL.createObjectURL(audioSliceBlob);
         this._activePocketSession = manifest;
         this._pocketLastReportedChapter = -1;
 
-        // Build 3-line subtitle chunks for the continuous session too
         if (global.AkiV54Sub3) {
           this._sub3Chunks = global.AkiV54Sub3.buildChunks(manifest.line_timings || [], [], { targetWords: 18, maxWords: 22 });
           this._lastSub3ChunkIdx = -1;
@@ -434,13 +662,14 @@
           audio.load();
           this.setAudioOnlyMode(true);
           const targetCh = Number(startChapterNum || (manifest.chapters && manifest.chapters[0]) || 0);
-          const jumped = this.seekToChapter(targetCh);
+          const jumped = this.seekToChapter(targetCh, localSecOffset || 0);
+          if (this._sleepMode === "chapter") this._sleepTargetChapterNum = jumped || targetCh;
           const label = document.getElementById("pwa-ao-chapter-label");
           if (label) {
-            label.textContent = `📦 Gói bỏ túi liên tục: Ch.${manifest.chapters[0]}–Ch.${manifest.chapters[manifest.chapters.length - 1]} (${manifest.duration_min} phút · 1 file M4A không ngắt mạch)`;
+            label.textContent = `📦 Gói bỏ túi 6 chương: Ch.${manifest.chapters[0]}–Ch.${manifest.chapters[manifest.chapters.length - 1]} (${Math.round(manifest.duration_min || 0)} phút · 1 file M4A +faststart)`;
           }
           await audio.play().catch(() => {});
-          app.toast(`🎧 Đang phát Gói bỏ túi từ Ch.${jumped || targetCh} (khóa màn hình không ngắt giữa chương)!`);
+          app.toast(`🎧 Đã mở Gói bỏ túi từ Ch.${jumped || targetCh} (${Math.round(manifest.duration_min || 0)}p · khóa màn hình mượt hơn)!`);
         }
         return true;
       } catch (err) {
@@ -472,6 +701,9 @@
         const titleEl = document.getElementById("pwa-listen-title");
         if (titleEl) titleEl.textContent = `📦 Ch.${chNum} · ${seg.chapter_title || ""}`;
         const app = this.getApp();
+        if (app && app.activeChapterMeta) {
+          app.activeChapterMeta = Object.assign({}, app.activeChapterMeta, { chapter_number: chNum, chapter_title: seg.chapter_title });
+        }
         if (app && app.activeChapter) {
           app.activeChapter = Object.assign({}, app.activeChapter, { chapter_number: chNum, chapter_title: seg.chapter_title });
         }
@@ -486,6 +718,9 @@
         this._pocketAudioBlobUrl = "";
       }
     },
+
+    // Expose parser for automated E2E / unit verification!
+    _parseStoredZipFromBlob: parseStoredZipFromBlob,
   };
 
   global.AkiV54Player = AkiV54Player;

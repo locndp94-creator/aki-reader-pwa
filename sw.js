@@ -1,9 +1,10 @@
-/* AKI Reader V54.0G Cloud PWA Service Worker */
-const SHELL_CACHE = "aki-pwa-shell-v54-0g-sepia-contrast";
+/* AKI Reader V54.5 Cloud PWA Service Worker */
+const SHELL_CACHE = "aki-pwa-shell-v54-5-premassrender";
 const SHELL_ASSETS = [
   "./",
   "./index.html",
   "./styles.css",
+  "./build_info.json",
   "./fonts/v41_fonts.css",
   "./fonts/literata-400-normal-vietnamese.woff2",
   "./fonts/literata-400-normal-latin.woff2",
@@ -19,6 +20,7 @@ const SHELL_ASSETS = [
   "./app.js",
   "./v54_player_features.js",
   "./v54_auth_migration.js",
+  "./v545_sync_cursor_sleep.js",
   "./v46_pwa.js",
   "./v47_pwa.js",
   "./v48_studio_parity.js",
@@ -64,7 +66,7 @@ self.addEventListener("fetch", (event) => {
   if (url.origin !== self.location.origin) return;
   if (url.pathname.startsWith("/api/") || url.pathname.startsWith("/drive/v3/") || url.pathname.startsWith("/upload/")) return;
 
-  if (url.pathname.endsWith("/pwa_config.json")) {
+  if (url.pathname.endsWith("/pwa_config.json") || url.pathname.endsWith("/build_info.json")) {
     event.respondWith(
       fetch(req).then((resp) => {
         if (resp && resp.status === 200) {

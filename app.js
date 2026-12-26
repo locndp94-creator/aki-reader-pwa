@@ -191,8 +191,11 @@
       else {
         const lTs = Date.parse(l.updated_at || "") || 0;
         const rTs = Date.parse(r.updated_at || "") || 0;
-        const newer = lTs >= rTs ? Object.assign({}, l) : Object.assign({}, r);
-        const older = lTs >= rTs ? r : l;
+        const lRev = Number((l.story_cursor && l.story_cursor.rev) || l.rev || 0);
+        const rRev = Number((r.story_cursor && r.story_cursor.rev) || r.rev || 0);
+        const preferLocal = (lRev !== rRev && (lRev > 0 || rRev > 0)) ? (lRev > rRev) : (lTs >= rTs);
+        const newer = preferLocal ? Object.assign({}, l) : Object.assign({}, r);
+        const older = preferLocal ? r : l;
         if (Number(l.chapter_number) === Number(r.chapter_number) && !newer.explicit_seek_back) {
           newer.current_sec = Math.max(Number(l.current_sec || 0), Number(r.current_sec || 0));
         }
@@ -365,7 +368,15 @@
       await this.refreshOfflineList();
       this.renderVoiceRatingHistory();
       await this.loadLibraryIndex();
-      await this.syncProgress("startup");
+      // V54.5 Anti-Rollback: do NOT push progress on startup before Cloudflare Broker mints token + remote pull completes!
+      if (!window.AkiV545 && !window.AkiV54Auth) {
+        await this.syncProgress("startup");
+      } else if (this.hasValidDriveToken()) {
+        await (window.AkiV545?.fastResumeSync?.("startup") || this.syncProgress("startup"));
+      } else {
+        const st = document.getElementById("pwa-sync-status");
+        if (st && !st.textContent.trim()) st.textContent = "Đang xác thực phiên Drive 1 chạm…";
+      }
       this.renderVoiceRatingHistory();
     },
 
@@ -1228,6 +1239,10 @@
         this.recordPreferences();
       });
       document.getElementById("pwa-sleep").addEventListener("change", (e) => {
+        if (window.AkiV54Player && typeof window.AkiV54Player.setSleepMode === "function") {
+          window.AkiV54Player.setSleepMode(e.target.value);
+          return;
+        }
         window.clearTimeout(this.sleepTimer);
         this.sleepUntilChapterEnd = false;
         if (e.target.value === "chapter") {
@@ -1254,8 +1269,11 @@
         audio.playbackRate = this.playbackRate;
         btnPlay.textContent = "⏸";
         if (btnCinemaPlay) btnCinemaPlay.textContent = "⏸ Dừng";
-        this.updateMediaSession();
+        if (!document.hidden) this.updateMediaSession();
         this.startPwaWordLoop(audio);
+      });
+      audio.addEventListener("playing", () => {
+        this.registerMediaSessionHandlersOnly();
       });
       audio.addEventListener("pause", () => {
         btnPlay.textContent = "▶";
@@ -3912,19 +3930,10 @@
       await this.renderLibraryCards();
     },
 
-    updateMediaSession(artworkUrl) {
-      if (!("mediaSession" in navigator) || !this.activeUnpacked) return;
+    registerMediaSessionHandlersOnly() {
+      if (!("mediaSession" in navigator)) return;
       const audio = document.getElementById("pwa-audio");
       try {
-        const ch = this.activeUnpacked.chapter;
-        const art = artworkUrl || (document.getElementById("pwa-listen-img")?.src || "");
-        const meta = {
-          title: nfc(`Ch.${ch.chapter_number} · ${ch.chapter_title || ""}`),
-          artist: nfc(ch.book_title || "AKI Reader"),
-          album: "AKI Cloud PWA V54.0"
-        };
-        if (art) meta.artwork = [{ src: art, sizes: "512x512", type: "image/webp" }];
-        navigator.mediaSession.metadata = new MediaMetadata(meta);
         navigator.mediaSession.setActionHandler("play", () => audio && audio.play().catch(() => {}));
         navigator.mediaSession.setActionHandler("pause", () => audio && audio.pause());
         navigator.mediaSession.setActionHandler("seekbackward", () => { if (audio) { audio.currentTime = Math.max(0, audio.currentTime - 15); this.syncLineHighlight(audio.currentTime, true); } });
@@ -3932,10 +3941,29 @@
         navigator.mediaSession.setActionHandler("previoustrack", () => this.stepMediaChapter(-1, !audio?.paused));
         navigator.mediaSession.setActionHandler("nexttrack", () => this.stepMediaChapter(1, !audio?.paused));
       } catch (_) {}
+    },
+
+    updateMediaSession(artworkUrl) {
+      if (!("mediaSession" in navigator) || !this.activeUnpacked) return;
+      // V54.5 Lockscreen Hardening: NEVER touch MediaSession.metadata / artwork while document.hidden!
+      if (document.hidden) return;
+      try {
+        const ch = this.activeUnpacked.chapter;
+        const art = artworkUrl || (document.getElementById("pwa-listen-img")?.src || "");
+        const meta = {
+          title: nfc(`Ch.${ch.chapter_number} · ${ch.chapter_title || ""}`),
+          artist: nfc(ch.book_title || "AKI Reader"),
+          album: "AKI Cloud PWA V54.5"
+        };
+        if (art && !this.audioOnlyMode) meta.artwork = [{ src: art, sizes: "512x512", type: "image/webp" }];
+        navigator.mediaSession.metadata = new MediaMetadata(meta);
+        this.registerMediaSessionHandlersOnly();
+      } catch (_) {}
     }
   };
 
   window.AkiPWA = AkiPWA;
+  window.AkiCloudPWA = AkiPWA; // V54.5 canonical backwards-compat alias
   window.AkiPwaMergeProgress = mergeProgressDocs;
   window.AkiPwaMergeLwwLists = mergeLwwLists;
   document.addEventListener("DOMContentLoaded", () => AkiPWA.start());

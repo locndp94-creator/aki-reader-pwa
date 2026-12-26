@@ -36,7 +36,7 @@
     },
 
     getApp() {
-      return global.AkiCloudPWA || null;
+      return global.AkiPWA || global.AkiCloudPWA || null;
     },
 
     // Upgrade GIS fallback from sessionStorage -> localStorage + login_hint so even fallback stops wiping on tab close!
@@ -89,6 +89,19 @@
         if (window.location.hostname === "locndp94-creator.github.io") {
           const ban = document.getElementById("pwa-legacy-origin-banner");
           if (ban) ban.hidden = false;
+          // V54.5 Track C.3: Prominent red origin migration alert bar at top of legacy github.io PWA
+          if (!document.getElementById("v545-legacy-red-bar")) {
+            const bar = document.createElement("div");
+            bar.id = "v545-legacy-red-bar";
+            bar.style.cssText = "background:#991b1b;color:#fff;padding:10px 14px;font-size:12.5px;display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px;border-bottom:2px solid #fca5a5;";
+            bar.innerHTML = '<span>⚠ <strong>Bạn đang mở bản cũ github.io</strong> (dễ lệch OPFS &amp; không giữ phiên 180 ngày). Hãy chuyển sang bản chuẩn <code>workers.dev</code>!</span>' +
+              '<span style="display:flex;gap:6px"><button type="button" id="btn-v545-export-go" style="background:#fbbf24;color:#111827;border:none;border-radius:8px;padding:6px 10px;font-weight:700;cursor:pointer">⬇ Xuất dữ liệu &amp; Mở workers.dev</button></span>';
+            document.body.insertBefore(bar, document.body.firstChild);
+            bar.querySelector("#btn-v545-export-go")?.addEventListener("click", () => {
+              this.exportMigrationBundle();
+              window.setTimeout(() => { window.location.href = "https://aki-reader-pwa.aki-reader-cloud-auth-broker.workers.dev/"; }, 650);
+            });
+          }
         }
       };
       try {
@@ -152,11 +165,19 @@
               sessionStorage.setItem("aki_pwa_drive_exp", String(expMs));
             } catch (_) {}
             app.updateNetPill?.("☁ Drive Online (Auto)", false);
+            const cloudStatus = document.getElementById("pwa-cloud-status");
+            const okText = `✓ Cloudflare OAuth Broker hoạt động (${this.ownerEmail || "drive.file"}) · Tự làm mới phiên 180 ngày.`;
+            if (cloudStatus) cloudStatus.textContent = okText;
+            const syncStatus = document.getElementById("pwa-sync-status");
+            if (syncStatus) syncStatus.textContent = okText;
             if (!skipPostActions && !this._postBootLoaded) {
               this._postBootLoaded = true;
-              await app.loadLibraryIndex?.().catch(() => {});
-              await app.loadPwaCodex?.(false, true).catch(() => {});
-              await app.syncProgress?.("broker_auto").catch(() => {});
+              if (global.AkiV545 && typeof global.AkiV545.onAuthReady === "function") {
+                await global.AkiV545.onAuthReady().catch(() => {});
+              } else {
+                await app.loadLibraryIndex?.().catch(() => {});
+                await app.syncProgress?.("broker_auto").catch(() => {});
+              }
             }
           }
           // Schedule silent auto-refresh 3 minutes before expiry (0 popups!)

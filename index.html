@@ -182,10 +182,10 @@
             </div>
             <div class="v54-audio-only-banner" id="pwa-listen-audio-only-card" hidden>
               <div class="v54-ao-icon">🎧</div>
-              <strong id="pwa-ao-chapter-label">Chế độ Chỉ phát âm thanh (Tiết kiệm pin · 0 render ảnh)</strong>
-              <p class="muted" id="pwa-ao-idle-status">⏱ Tự tắt êm cuối câu sau 60:00 không chạm màn hình (best-effort PWA nền)</p>
+              <strong id="pwa-ao-chapter-label">Chế độ Chỉ phát âm thanh (Tắt ảnh &amp; WebGL · &lt;audio&gt; thuần)</strong>
+              <p class="muted" id="pwa-ao-idle-status">🌙 Hẹn giờ tắt: Đang tắt (chọn 15p–90p hoặc Hết chương)</p>
               <div class="hero-btns" style="justify-content:center;margin-top:6px">
-                <button type="button" class="btn btn-accent btn-sm" id="btn-pwa-pocket-session">📦 Gói bỏ túi (3–5 ch liên tục)</button>
+                <button type="button" class="btn btn-accent btn-sm" id="btn-pwa-pocket-session">📦 Gói bỏ túi 6 ch (~100p)</button>
                 <button type="button" class="btn btn-ghost btn-sm" id="btn-pwa-exit-audio-only">🖼 Hiện lại tranh</button>
               </div>
             </div>
@@ -229,15 +229,19 @@
                       <option value="1.5">1.5×</option>
                     </select>
                   </label>
-                  <label>🌙 Hẹn ngủ
+                  <label>🌙 Hẹn tắt
                     <select id="pwa-sleep" class="pwa-select">
                       <option value="0" selected>Tắt</option>
                       <option value="15">15p</option>
                       <option value="30">30p</option>
                       <option value="45">45p</option>
+                      <option value="60">60p</option>
+                      <option value="90">90p</option>
                       <option value="chapter">Hết chương</option>
                     </select>
                   </label>
+                  <span class="voice-chip inline-compact" id="pwa-sleep-countdown-pill" hidden>🌙 00:00</span>
+                  <button type="button" class="btn btn-ghost btn-sm" id="btn-pwa-sleep-plus10" hidden title="Cộng thêm 10 phút hẹn giờ tắt">+10p</button>
                   <button type="button" class="btn btn-ghost btn-sm is-active" id="btn-pwa-art-sync" title="Tự động đổi tranh theo lời đọc">🔄 Đổi tranh</button>
                   <button type="button" class="btn btn-ghost btn-sm is-active" id="btn-pwa-autonext">⏭ Tự qua chương</button>
                 </div>
@@ -302,14 +306,24 @@
           <div class="v54-audio-only-banner cinema-ao" id="pwa-cinema-audio-only-card" hidden>
             <div class="v54-ao-icon">🎧</div>
             <strong>Cinema · Chỉ phát âm thanh (Đã tắt ảnh &amp; WebGL 2.5D)</strong>
-            <p class="muted" id="pwa-cinema-ao-idle">⏱ Tự tắt êm cuối câu sau 60:00 không chạm màn hình</p>
+            <p class="muted" id="pwa-cinema-ao-idle">🌙 Hẹn giờ tắt: Đang tắt</p>
             <button type="button" class="btn btn-ghost btn-sm" id="btn-pwa-cinema-exit-ao">🖼 Hiện lại khung tranh</button>
           </div>
           <div class="cinema-sub">
             <div class="pwa-sub-top compact">
               <span class="voice-chip inline" id="pwa-cinema-speaker">🎙 Người dẫn chuyện · Piper Ngọc Ngạn</span>
               <span class="pwa-prefetch-pill-inline" id="pwa-cinema-prefetch-badge" hidden>⚡ Sẵn sàng 0/5</span>
-              <span class="muted" id="pwa-cinema-idle-pill" style="font-size:11px;margin-left:auto" hidden>⏱ 60:00</span>
+              <select id="pwa-cinema-sleep" class="pwa-select" style="padding:3px 6px;font-size:11.5px;margin-left:auto" aria-label="Hẹn giờ tắt Cinema">
+                <option value="0" selected>🌙 Hẹn tắt</option>
+                <option value="15">15p</option>
+                <option value="30">30p</option>
+                <option value="45">45p</option>
+                <option value="60">60p</option>
+                <option value="90">90p</option>
+                <option value="chapter">Hết chương</option>
+              </select>
+              <span class="muted" id="pwa-cinema-idle-pill" style="font-size:11px" hidden>🌙 00:00</span>
+              <button type="button" class="btn btn-ghost btn-xs" id="btn-pwa-cinema-sleep-plus10" hidden>+10p</button>
             </div>
             <div class="v54-cinema-sub3" id="pwa-cinema-sub3" aria-live="polite">
               <button type="button" class="v54-sub3-row v54-sub3-prev is-empty" id="pwa-cinema-line-prev" title="Chạm để lùi về cụm câu trước">—</button>
@@ -781,6 +795,7 @@
   <script src="./app.js" defer></script>
   <script src="./v54_player_features.js" defer></script>
   <script src="./v54_auth_migration.js" defer></script>
+  <script src="./v545_sync_cursor_sleep.js" defer></script>
   <script src="./v46_pwa.js" defer></script>
   <script src="./v47_pwa.js" defer></script>
   <script src="./v48_studio_parity.js" defer></script>
