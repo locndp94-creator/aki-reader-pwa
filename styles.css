@@ -377,6 +377,71 @@ body.pwa-zen .read-progress-track { top: 0; }
   }
 }
 
+/* === V54.0F: Vivo Pad 3 Pro Portrait (825x1104) & Tablet Polish === */
+.settings-card label:has(input[type="checkbox"]) {
+  flex-direction: row !important;
+  align-items: center !important;
+  gap: 8px;
+  cursor: pointer;
+}
+.settings-card label:has(input[type="checkbox"]) input[type="checkbox"] {
+  width: 18px;
+  height: 18px;
+  margin: 0;
+  flex-shrink: 0;
+  accent-color: var(--accent);
+}
+@media (min-width: 769px) and (max-width: 1180px) {
+  .pwa-topbar {
+    flex-wrap: wrap;
+    padding: 8px 12px;
+    gap: 8px;
+  }
+  .pwa-brand { order: 1; }
+  .pwa-actions {
+    order: 2;
+    margin-left: auto;
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    flex-shrink: 0;
+  }
+  .pwa-nav {
+    order: 3;
+    flex: 1 1 100%;
+    justify-content: space-between;
+    overflow-x: auto;
+    scrollbar-width: none;
+    padding: 3px 4px;
+  }
+  .pwa-nav::-webkit-scrollbar { display: none; }
+  .pwa-nav .nav-tab {
+    white-space: nowrap;
+    padding: 6px 10px;
+    font-size: 12.5px;
+    flex: 1 0 auto;
+    text-align: center;
+  }
+}
+@media (orientation: portrait) {
+  .cinema-wrap {
+    min-height: calc(100dvh - 112px);
+    justify-content: flex-start;
+  }
+  .cinema-frame {
+    flex: 0 1 auto;
+    padding: 8px 10px;
+  }
+  .cinema-frame img {
+    max-height: min(46dvh, 470px);
+    width: auto;
+    max-width: 100%;
+  }
+  .cinema-sub {
+    padding: 10px 14px 16px;
+  }
+}
+
 /* === V40.0 FINAL FREEZE: WebGL 2.5D Depth Canvas + Word Karaoke + Offline Dict Toast === */
 .pwa-depth-canvas {
   max-width: 100%;

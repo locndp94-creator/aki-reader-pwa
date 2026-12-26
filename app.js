@@ -3013,17 +3013,21 @@
       const vRatings = (this.progressDoc && this.progressDoc.voice_ratings) || {};
       filtered.slice(0, 100).forEach((v) => {
         const cur = vRatings[v.group_id] || {};
-        const curScore = Number(cur.score || v.score_total || 8.0);
+        const sys100 = Math.round(Number(v.score_total || 8.0) * 10);
+        const cur100 = (cur.user_score_100 !== undefined && cur.user_score_100 !== null)
+          ? Number(cur.user_score_100)
+          : (cur.score ? Math.round(Number(cur.score) * 10) : sys100);
+        const isUserRated = cur.user_score_100 !== undefined && cur.user_score_100 !== null;
         const card = document.createElement("div");
         card.className = "pwa-aud-card" + (v.tier === "Tier S" ? " is-tier-s" : "");
         const cerPct = v.clone_cer_vi != null ? `${Math.round(Number(v.clone_cer_vi) * 1000) / 10}%` : "—";
         card.innerHTML = `
           <div class="pwa-aud-head">
             <div>
-              <strong>${nfc(v.display_name)}</strong>
-              <div class="muted" style="font-size:12px">${v.gender === "nu" ? "Nữ" : "Nam"} · ${nfc(v.accent_label || "Trung tính")} · ${nfc(v.recommended_roles || "Đa vai")}</div>
+              <strong>${nfc(cur.user_alias || v.display_name)}</strong>
+              <div class="muted" style="font-size:12px">${(cur.user_gender || (v.gender === "nu" ? "female" : "male")) === "female" ? "♀ Nữ" : "♂ Nam"} · ${nfc(v.accent_label || "Trung tính")} · ${nfc((cur.suitable_archetypes && cur.suitable_archetypes.length ? cur.suitable_archetypes.join(", ") : v.recommended_roles) || "Đa vai")}</div>
             </div>
-            <span class="pwa-aud-badge ${v.tier === "Tier A" ? "tier-a" : ""}">${nfc(v.tier)} · ${Number(v.score_total || 0).toFixed(1)}/10</span>
+            <span class="pwa-aud-badge ${v.tier === "Tier A" ? "tier-a" : ""}">${nfc(v.tier)} · ${isUserRated ? ("Bạn " + cur100 + "đ") : ("HT " + sys100 + "đ")}</span>
           </div>
           <div class="pwa-aud-meta">
             <span>SNR: ${v.snr_db || 0} dB</span>
@@ -3034,18 +3038,24 @@
           <div class="pwa-aud-btns">
             ${v.ref_file_id || v.ref_m4a_name ? `<button type="button" class="btn btn-secondary btn-sm" data-aud-play="ref">▶ WAV gốc</button>` : ""}
             ${v.clone_file_id || v.clone_m4a_name ? `<button type="button" class="btn btn-primary btn-sm" data-aud-play="clone">🎙 Bản Clone</button>` : ""}
+            <button type="button" class="btn btn-accent btn-sm" data-aud-detail>🎭 12 vai &amp; màu</button>
             <button type="button" class="btn btn-ghost btn-sm ${cur.is_top ? "is-active" : ""}" data-aud-top>${cur.is_top ? "★ Top" : "☆ Top"}</button>
             <button type="button" class="btn btn-ghost btn-sm ${cur.is_hidden ? "is-active" : ""}" data-aud-bad>${cur.is_hidden ? "🚫 Đã loại" : "🚫 Loại"}</button>
           </div>
           <div class="pwa-aud-rate-row">
-            <strong class="aud-score-lbl">${curScore.toFixed(1)} / 10</strong>
-            <input type="range" min="1" max="10" step="0.5" value="${curScore.toFixed(1)}" aria-label="Chấm điểm giọng">
+            <strong class="aud-score-lbl">${cur100} / 100đ</strong>
+            <input type="range" min="0" max="100" step="1" value="${cur100}" aria-label="Chấm điểm giọng 0 đến 100">
             <button type="button" class="btn btn-accent btn-sm" data-aud-save>✓ Lưu Sync V3</button>
           </div>
         `;
         const slider = card.querySelector('input[type="range"]');
         const lbl = card.querySelector(".aud-score-lbl");
-        slider.addEventListener("input", () => { lbl.textContent = `${Number(slider.value).toFixed(1)} / 10`; });
+        slider.addEventListener("input", () => { lbl.textContent = `${Number(slider.value)} / 100đ`; });
+        card.querySelector("[data-aud-detail]")?.addEventListener("click", () => {
+          if (window.AkiV54VoiceRating && typeof window.AkiV54VoiceRating.openForVoice === "function") {
+            window.AkiV54VoiceRating.openForVoice(v);
+          }
+        });
 
         const btnTop = card.querySelector("[data-aud-top]");
         const btnBad = card.querySelector("[data-aud-bad]");
@@ -3065,22 +3075,24 @@
         });
 
         card.querySelector("[data-aud-save]").addEventListener("click", () => {
-          const scoreVal = Number(slider.value);
+          const score100 = Math.max(0, Math.min(100, parseInt(slider.value, 10) || 0));
           this.progressDoc.voice_ratings = this.progressDoc.voice_ratings || {};
           this.progressDoc.voice_ratings[v.group_id] = {
+            ...cur,
             voice_id: v.group_id,
             display_name: nfc(v.display_name),
-            score: scoreVal,
+            score: score100 / 10.0,
+            user_score_100: score100,
             is_top: stTop,
             is_hidden: stBad,
-            tags: stTop ? ["top_audition"] : (stBad ? ["rejected_audition"] : []),
-            note: `Tuyển giọng PWA (${v.tier})`,
+            tags: stTop ? ["top_audition"] : (stBad ? ["rejected_audition"] : (cur.tags || [])),
+            note: cur.user_comment || cur.note || `Tuyển giọng PWA (${v.tier})`,
             device_name: this.cfg.deviceName || detectDefaultDeviceName(),
             updated_at: new Date().toISOString()
           };
-          this.saveProgressLocal();
+          this.saveLocalProgress();
           this.syncProgress("voice_audition_rating");
-          this.toast(`✓ Đã lưu đánh giá "${nfc(v.display_name)}": ${scoreVal.toFixed(1)}/10 · Sync V3!`);
+          this.toast(`✓ Đã lưu "${nfc(v.display_name)}": ${score100}/100đ ${score100 >= 80 ? "(Ưu tiên dùng)" : "(HT tự chọn)"} · Sync V3!`);
         });
 
         card.querySelectorAll("[data-aud-play]").forEach((pBtn) => {

@@ -82,11 +82,20 @@
 
     async detectAndHydrateBroker() {
       const stEl = document.getElementById("v54-broker-status");
+      const showStaticFallback = () => {
+        if (stEl) {
+          stEl.textContent = "ℹ Đang chạy trên origin tĩnh (github.io · GIS Fallback). Bấm nút Mở bản Cloudflare mới ở đầu trang Thư viện để dùng Đăng nhập 1 lần lâu dài.";
+        }
+        if (window.location.hostname === "locndp94-creator.github.io") {
+          const ban = document.getElementById("pwa-legacy-origin-banner");
+          if (ban) ban.hidden = false;
+        }
+      };
       try {
         const r = await fetch("/api/auth/health", { cache: "no-store" });
-        if (!r.ok) return;
+        if (!r.ok) { showStaticFallback(); return; }
         const ct = r.headers.get("content-type") || "";
-        if (!ct.includes("application/json")) return;
+        if (!ct.includes("application/json")) { showStaticFallback(); return; }
         const h = await r.json();
         if (h && h.broker === "cloudflare_worker_do_sqlite") {
           this.brokerAvailable = true;
@@ -115,16 +124,11 @@
             this.getApp()?.toast?.(`⚠ Lỗi đăng nhập OAuth Broker: ${usp.get("auth_err")}`);
             window.history.replaceState({}, "", window.location.pathname);
           }
+        } else {
+          showStaticFallback();
         }
       } catch (_) {
-        // On GitHub Pages static origin, /api/auth/health is 404 — silently stay on GIS fallback + show Migration Banner!
-        if (stEl) {
-          stEl.textContent = "ℹ Đang chạy trên origin tĩnh (GIS Fallback). Dùng nút Xuất gói di chuyển bên dưới để chuyển mượt sang Cloudflare Same-Origin.";
-        }
-        if (window.location.hostname === "locndp94-creator.github.io") {
-          const ban = document.getElementById("pwa-legacy-origin-banner");
-          if (ban) ban.hidden = false;
-        }
+        showStaticFallback();
       }
     },
 

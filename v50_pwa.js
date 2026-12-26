@@ -415,8 +415,23 @@
     };
   }
 
+  function openForVoice(voiceObj) {
+    var bg = document.getElementById("v50-pwa-modal-bg");
+    if (!bg) return;
+    curActiveCtx = null;
+    renderActiveBanner(null);
+    bg.style.display = "flex";
+    var synthCtx = voiceObj ? {
+      voice_id: voiceObj.group_id || voiceObj.voice_id || "",
+      voice_name: voiceObj.display_name || "",
+      display_name: voiceObj.display_name || voiceObj.group_id || ""
+    } : null;
+    populateVoiceSelect(synthCtx);
+  }
+
   window.AkiV54VoiceRating = {
     openForActiveLine: openForActiveLine,
+    openForVoice: openForVoice,
     getActiveVoiceContext: getActiveVoiceContext,
     replayActiveLine: replayActiveLine
   };
