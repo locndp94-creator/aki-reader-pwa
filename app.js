@@ -2618,7 +2618,7 @@
         if (!this._depthRenderer) this._depthRenderer = new window.V40DepthRenderer(canvasEl);
         const dStr = Number(p.depth_strength || (p.dimension_tier === "3D" ? 1.2 : (p.dimension_tier === "2D" ? 0.35 : 0.85)));
         if (typeof this._depthRenderer.setStrength === "function") {
-          this._depthRenderer.setStrength(dStr, p.dimension_tier || "2.5D");
+          this._depthRenderer.setStrength(dStr, p.dimension_tier || "2.5D", p);
         } else if ("strength" in this._depthRenderer) {
           this._depthRenderer.strength = 0.025 * Math.max(0.3, Math.min(1.4, dStr));
         }
