@@ -319,11 +319,13 @@
       this._sleepFgTimer = null;
       this._pendingSentenceStopEndSec = null;
 
-      // Keep dropdowns in sync (Listen & Cinema)
+      // Keep dropdowns in sync (Listen, Listen Quick Bar & Cinema)
       const sel1 = document.getElementById("pwa-sleep");
       const sel2 = document.getElementById("pwa-cinema-sleep");
+      const sel3 = document.getElementById("pwa-listen-sleep-quick");
       if (sel1 && sel1.value !== raw) sel1.value = raw;
       if (sel2 && sel2.value !== raw) sel2.value = raw;
+      if (sel3 && sel3.value !== raw) sel3.value = raw;
 
       if (raw === "0" || raw === "off") {
         this._sleepMode = "off";
@@ -386,8 +388,13 @@
         return this._pocketLastReportedChapter;
       }
       const app = this.getApp();
-      const act = app && (app.activeChapterMeta || app.activeChapter);
-      return Number((act && act.chapter_number) || 0);
+      return Number(
+        (app && app.activeUnpacked && app.activeUnpacked.chapter && app.activeUnpacked.chapter.chapter_number) ||
+        (app && app.activeChapterMeta && app.activeChapterMeta.chapter && app.activeChapterMeta.chapter.chapter_number) ||
+        (app && app.activeChapterMeta && app.activeChapterMeta.chapter_number) ||
+        (app && app.activeReadChapterNum) ||
+        0
+      );
     },
 
     saveSleepMark(reason) {
@@ -422,7 +429,9 @@
       const cinPill = document.getElementById("pwa-cinema-idle-pill");
       const listenBadge = document.getElementById("pwa-sleep-countdown-pill");
       const plus10Listen = document.getElementById("btn-pwa-sleep-plus10");
+      const plus10Quick = document.getElementById("btn-pwa-listen-sleep-plus10-quick");
       const plus10Cin = document.getElementById("btn-pwa-cinema-sleep-plus10");
+      const quickPill = document.getElementById("pwa-listen-sleep-quick-pill");
 
       let txt = "🌙 Hẹn giờ tắt: Đang tắt (chọn 15p–90p hoặc Hết chương)";
       let shortTxt = "";
@@ -443,7 +452,9 @@
       if (cinAoEl) cinAoEl.textContent = txt;
       if (cinPill) { cinPill.hidden = !active; cinPill.textContent = shortTxt; }
       if (listenBadge) { listenBadge.hidden = !active; listenBadge.textContent = shortTxt; }
+      if (quickPill) { quickPill.hidden = !active; quickPill.textContent = shortTxt; }
       if (plus10Listen) plus10Listen.hidden = !active;
+      if (plus10Quick) plus10Quick.hidden = !active;
       if (plus10Cin) plus10Cin.hidden = !active;
     },
 
@@ -483,7 +494,8 @@
             : (curSec + 0.4);
           this._pendingSentenceStopEndSec = Math.min(rawEnd, curSec + 12.0);
         }
-        if (curSec >= this._pendingSentenceStopEndSec - 0.08 || source === "ended") {
+        // V54.6 Lockscreen Safety Ceiling: if wall-clock exceeded deadline by >= 12s (e.g. missing line_timings), stop immediately!
+        if (Date.now() >= this._sleepDeadlineMs + 12000 || curSec >= this._pendingSentenceStopEndSec - 0.08 || source === "ended") {
           this._executeCleanSleepStop(audio, "🌙 Đã hết hẹn giờ — tự dừng êm đúng cuối câu (đã lưu Mốc Ngủ).");
         }
       }
@@ -500,8 +512,10 @@
       if (app) app.sleepUntilChapterEnd = false;
       const sel1 = document.getElementById("pwa-sleep");
       const sel2 = document.getElementById("pwa-cinema-sleep");
+      const sel3 = document.getElementById("pwa-listen-sleep-quick");
       if (sel1) sel1.value = "0";
       if (sel2) sel2.value = "0";
+      if (sel3) sel3.value = "0";
       audio.pause();
       this.updateSleepCountdownUI();
       app?.recordProgress?.(false);
@@ -516,8 +530,12 @@
       document.getElementById("btn-pwa-exit-audio-only")?.addEventListener("click", () => this.setAudioOnlyMode(false));
       document.getElementById("btn-pwa-cinema-exit-ao")?.addEventListener("click", () => this.setAudioOnlyMode(false));
       document.getElementById("btn-pwa-sleep-plus10")?.addEventListener("click", () => this.extendSleepTimer(10));
+      document.getElementById("btn-pwa-listen-sleep-plus10-quick")?.addEventListener("click", () => this.extendSleepTimer(10));
       document.getElementById("btn-pwa-cinema-sleep-plus10")?.addEventListener("click", () => this.extendSleepTimer(10));
       document.getElementById("pwa-cinema-sleep")?.addEventListener("change", (e) => this.setSleepMode(e.target.value));
+      document.getElementById("pwa-listen-sleep-quick")?.addEventListener("change", (e) => this.setSleepMode(e.target.value));
+      document.getElementById("btn-pwa-pocket-quick")?.addEventListener("click", () => this.openBestPocketSessionForCurrentChapter());
+      document.getElementById("btn-pwa-cinema-pocket")?.addEventListener("click", () => this.openBestPocketSessionForCurrentChapter());
 
       const audio = document.getElementById("pwa-audio");
       if (audio) {
@@ -570,19 +588,44 @@
       return (b && Array.isArray(b.pocket_sessions)) ? b.pocket_sessions : [];
     },
 
+    updatePocketButtonLabel() {
+      const btn = document.getElementById("btn-pwa-pocket-quick");
+      const st = document.getElementById("pwa-pocket-quick-sub");
+      if (!btn) return;
+      const curCh = this.getCurrentChapterNumber();
+      const sessions = this.getAvailablePocketSessions();
+      if (this._activePocketSession) {
+        const chs = this._activePocketSession.chapters || [];
+        btn.textContent = `📦 Đang phát Gói bỏ túi Ch.${chs[0]}–${chs[chs.length - 1]}`;
+        btn.classList.add("is-active");
+        if (st) st.textContent = `✓ Đang nghe liền ${chs.length} chương (${Math.round(this._activePocketSession.duration_min || 0)}p · 1 file M4A · tắt màn hình không ngắt giữa chương)`;
+        return;
+      }
+      btn.classList.remove("is-active");
+      const matched = sessions.find((s) => Array.isArray(s.chapters) && s.chapters.includes(curCh)) || sessions[0];
+      if (matched && Array.isArray(matched.chapters) && matched.chapters.length) {
+        btn.textContent = `📦 Gói bỏ túi Ch.${matched.chapters[0]}–${matched.chapters[matched.chapters.length - 1]} (${Math.round(matched.duration_min || 0)}p)`;
+        if (st) st.textContent = `Bấm 1 chạm để nghe liền ${matched.chapters.length} chương khi tắt màn hình iPhone/Tablet + chọn 🌙 Hẹn tắt ngay bên cạnh.`;
+      } else {
+        btn.textContent = "📦 Gói bỏ túi 6 ch (~100p · Tắt màn hình)";
+        if (st) st.textContent = "Ghép 6 chương liên tục thành 1 file M4A để tắt màn hình nghe không bị ngắt giữa chương (bấm Đồng bộ để tải danh sách).";
+      }
+    },
+
     async openBestPocketSessionForCurrentChapter() {
       const app = this.getApp();
       const sessions = this.getAvailablePocketSessions();
       if (!sessions.length) {
-        app?.toast?.("Chưa có Gói bỏ túi 6 chương (~100p) cho sách này — hãy bấm Đồng bộ sau khi PC đóng gói.");
+        app?.toast?.("Chưa có Gói bỏ túi 6 chương (~100p) — hãy bấm Đồng bộ 1 lần để nạp danh sách từ Drive 5TB.");
         return false;
       }
-      const act = app && (app.activeChapterMeta || app.activeChapter);
-      const curCh = Number((act && act.chapter_number) || 0);
+      const curCh = this.getCurrentChapterNumber();
       const curAudio = document.getElementById("pwa-audio");
       const curLocalSec = (!this._activePocketSession && curAudio) ? Number(curAudio.currentTime || 0) : 0;
       const matched = sessions.find((s) => Array.isArray(s.chapters) && s.chapters.includes(curCh)) || sessions[0];
-      return await this.loadPocketSession(matched, curCh, curLocalSec);
+      const ok = await this.loadPocketSession(matched, curCh, curLocalSec);
+      this.updatePocketButtonLabel();
+      return ok;
     },
 
     async loadPocketSession(sessMeta, startChapterNum, localSecOffset) {
@@ -701,12 +744,14 @@
         const titleEl = document.getElementById("pwa-listen-title");
         if (titleEl) titleEl.textContent = `📦 Ch.${chNum} · ${seg.chapter_title || ""}`;
         const app = this.getApp();
+        if (app && app.activeChapterMeta && app.activeChapterMeta.chapter) {
+          app.activeChapterMeta.chapter = Object.assign({}, app.activeChapterMeta.chapter, { chapter_number: chNum, chapter_title: seg.chapter_title });
+        }
         if (app && app.activeChapterMeta) {
           app.activeChapterMeta = Object.assign({}, app.activeChapterMeta, { chapter_number: chNum, chapter_title: seg.chapter_title });
         }
-        if (app && app.activeChapter) {
-          app.activeChapter = Object.assign({}, app.activeChapter, { chapter_number: chNum, chapter_title: seg.chapter_title });
-        }
+        if (app) app.activeReadChapterNum = chNum;
+        this.updatePocketButtonLabel();
       }
     },
 

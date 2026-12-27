@@ -1,5 +1,6 @@
-/* AKI Reader V54.0D [M10] Cloud PWA — Unified 0-100đ Voice Rating
-   (12 Character Archetypes · 16 Voice Colors · >=80 Priority Rule · Active-Speaker Auto-Lock + 1-Tap Line Replay) */
+/* AKI Reader V54.6 Cloud PWA — Unified 0-100đ Voice Grading Sheet
+   (22 Character Archetypes · 5 Age Bands · 20 Voice Colors/Personality · Render Speed Badge ·
+    >=80đ Owner Priority + Speed Tie-Breaker · Active-Speaker Auto-Lock · 1-Tap Save & Next) */
 (function () {
   "use strict";
   if (window.__AKI_V50_PWA_LOADED__) return;
@@ -12,36 +13,61 @@
     { id: "nu_chinh", label: "Nữ chính" },
     { id: "nu_thu_chinh", label: "Nữ thứ chính" },
     { id: "nu_phu", label: "Nữ phụ" },
+    { id: "dan_chuyen", label: "Dẫn chuyện" },
+    { id: "thieu_nien_nam", label: "Thiếu niên nam" },
+    { id: "thieu_nien_nu", label: "Thiếu niên nữ" },
     { id: "tre_em_nam", label: "Trẻ em nam" },
     { id: "tre_em_nu", label: "Trẻ em nữ" },
+    { id: "trung_nien_nam", label: "Trung niên nam" },
+    { id: "trung_nien_nu", label: "Trung niên nữ" },
     { id: "ong_lao", label: "Ông lão" },
     { id: "ba_lao", label: "Bà lão" },
-    { id: "thieu_nien_nam", label: "Thiếu niên nam" },
-    { id: "thieu_nien_nu", label: "Thiếu niên nữ" }
+    { id: "de_vuong", label: "Đế vương / Bề trên" },
+    { id: "dai_nang", label: "Đại năng / Cao nhân" },
+    { id: "kiem_khach", label: "Kiếm khách / Võ tướng" },
+    { id: "muu_si", label: "Mưu sĩ / Văn nhân" },
+    { id: "cong_tu", label: "Công tử / Thư sinh" },
+    { id: "phan_dien", label: "Phản diện / Ma đầu" },
+    { id: "quan_chung", label: "Quần chúng / Lính" }
   ];
+
+  var AGE_BANDS = [
+    { id: "tre_em", label: "Trẻ em (<12)" },
+    { id: "thieu_nien", label: "Thiếu niên (13–19)" },
+    { id: "thanh_nien", label: "Thanh niên (20–30)" },
+    { id: "trung_nien", label: "Trung niên (31–55)" },
+    { id: "cao_tuoi", label: "Cao tuổi (>55)" }
+  ];
+
   var VOICE_COLORS = [
     { id: "trong_sang", label: "Trong sáng" },
-    { id: "thien_luong", label: "Thiện lương" },
-    { id: "ta_ac", label: "Tà ác" },
-    { id: "nghiem_nghi", label: "Nghiêm nghị" },
-    { id: "lanh_khoc", label: "Lãnh khốc" },
     { id: "am_ap", label: "Ấm áp" },
-    { id: "tram_trong", label: "Trầm trọng" },
-    { id: "khan_dac", label: "Khàn đặc" },
-    { id: "manh_me", label: "Mạnh mẽ" },
-    { id: "gian_xao", label: "Gian xảo" },
-    { id: "lanh_loi", label: "Lanh lợi" },
-    { id: "hao_sang", label: "Hào sảng" },
-    { id: "diu_dang", label: "Dịu dàng" },
-    { id: "uy_nghiem", label: "Uy nghiêm" },
-    { id: "bi_an", label: "Bí ẩn" },
-    { id: "hai_huoc", label: "Hài hước" }
+    { id: "tram_am", label: "Trầm ấm" },
+    { id: "uy_nghiem", label: "Trầm hùng / Uy nghiêm" },
+    { id: "lanh_khoc", label: "Lãnh khốc / Băng giá" },
+    { id: "nghiem_nghi", label: "Nghiêm nghị" },
+    { id: "thien_luong", label: "Thiện lương / Hiền hòa" },
+    { id: "ta_ac", label: "Tà ác / Âm trầm" },
+    { id: "gian_xao", label: "Gian xảo / Mưu mô" },
+    { id: "lanh_loi", label: "Lanh lợi / Tinh nghịch" },
+    { id: "manh_me", label: "Mạnh mẽ / Khí khái" },
+    { id: "diu_dang", label: "Dịu dàng / Thanh thoát" },
+    { id: "kieu_ngao", label: "Kiêu ngạo / Khinh cuồng" },
+    { id: "bi_thuong", label: "Bi thương / U uất" },
+    { id: "hao_sang", label: "Hào sảng / Phóng khoáng" },
+    { id: "khan_dac", label: "Khàn đặc / Tang thương" },
+    { id: "sac_sao", label: "Đanh đá / Sắc sảo" },
+    { id: "bi_an", label: "Bí ẩn / Ma mị" },
+    { id: "muot_tu_nhien", label: "Mượt tự nhiên" },
+    { id: "hoi_may_tap_am", label: "⚠ Hơi máy / Tạp âm" }
   ];
 
   var curVoice = null;
+  var curVoiceList = [];
   var curActiveCtx = null;
   var replayStopTimer = null;
   var selArch = new Set();
+  var selAges = new Set();
   var selColors = new Set();
   var selGender = "";
   var curScore100 = null;
@@ -49,7 +75,7 @@
   function esc(s) {
     return String(s == null ? "" : s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
   }
-  function getApp() { return window.AkiPWA; }
+  function getApp() { return window.AkiPWA || window.AkiCloudPWA; }
 
   function injectStyles() {
     if (document.getElementById("v50-pwa-css")) return;
@@ -58,14 +84,16 @@
     st.textContent = [
       "#v50-pwa-open-btn{background:linear-gradient(135deg,#10b981,#047857);color:#fff;border:none;border-radius:999px;padding:6px 11px;font-weight:700;font-size:12px;cursor:pointer;white-space:nowrap;height:34px;display:inline-flex;align-items:center;gap:4px;}",
       "@media(max-width:680px){#v50-pwa-open-btn{padding:5px 8px;font-size:11.5px;height:32px;}}",
-      "#v50-pwa-modal-bg{position:fixed;inset:0;background:rgba(2,6,23,.86);z-index:10010;display:none;justify-content:center;align-items:flex-start;overflow-y:auto;padding:16px 10px 84px;}",
-      "#v50-pwa-modal{width:100%;max-width:680px;background:#0f172a;border:1.5px solid #334155;border-radius:16px;color:#f8fafc;padding:16px;font-family:system-ui,sans-serif;}",
+      "#v50-pwa-modal-bg{position:fixed;inset:0;background:rgba(2,6,23,.86);z-index:10010;display:none;justify-content:center;align-items:flex-start;overflow-y:auto;padding:12px 10px 84px;}",
+      "#v50-pwa-modal{width:100%;max-width:720px;background:#0f172a;border:1.5px solid #334155;border-radius:16px;color:#f8fafc;padding:15px;font-family:system-ui,sans-serif;}",
       ".v54-active-ctx{background:rgba(16,185,129,.12);border:1px solid rgba(16,185,129,.45);border-radius:12px;padding:10px 12px;margin:8px 0 10px;display:flex;flex-direction:column;gap:6px;}",
       ".v54-active-ctx-top{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;}",
       ".v54-active-quote{font-size:12.5px;color:#e2e8f0;line-height:1.45;font-style:italic;border-left:2px solid #10b981;padding-left:8px;}",
-      ".v50p-chips{display:flex;flex-wrap:wrap;gap:6px;margin:6px 0 10px;}",
-      ".v50p-chip{background:#1e293b;border:1px solid #475569;color:#e2e8f0;border-radius:999px;padding:6px 11px;font-size:12px;cursor:pointer;min-height:36px;}",
+      ".v546-speed-strip{display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin:6px 0 10px;padding:8px 10px;border-radius:10px;background:rgba(59,130,246,.12);border:1px solid rgba(59,130,246,.35);font-size:12px;}",
+      ".v50p-chips{display:flex;flex-wrap:wrap;gap:5px;margin:5px 0 10px;}",
+      ".v50p-chip{background:#1e293b;border:1px solid #475569;color:#e2e8f0;border-radius:999px;padding:5px 10px;font-size:11.8px;cursor:pointer;min-height:34px;}",
       ".v50p-chip.on{background:#10b981;border-color:#34d399;color:#022c22;font-weight:700;}",
+      ".v50p-chip.age-on{background:#38bdf8;border-color:#7dd3fc;color:#082f49;font-weight:700;}",
       ".v50p-chip.col-on{background:#f59e0b;border-color:#fbbf24;color:#111827;font-weight:700;}",
       ".v50p-pill{display:inline-block;border-radius:999px;padding:4px 10px;font-size:12px;font-weight:700;margin-top:6px;}",
       ".v50p-pill.ok{background:rgba(16,185,129,.2);color:#6ee7b7;border:1px solid #10b981;}",
@@ -112,10 +140,7 @@
   }
 
   function stopReplayTimer() {
-    if (replayStopTimer) {
-      clearTimeout(replayStopTimer);
-      replayStopTimer = null;
-    }
+    if (replayStopTimer) { clearTimeout(replayStopTimer); replayStopTimer = null; }
   }
 
   function replayActiveLine() {
@@ -130,110 +155,123 @@
       var p = audio.play();
       if (p && typeof p.catch === "function") p.catch(function () {});
       if (btn) btn.textContent = "🔊 Đang phát lại câu…";
-      var rate = Math.max(0.5, Number(audio.playbackRate || 1));
-      var durMs = Math.max(900, Math.round(((end - start) / rate) * 1000));
       replayStopTimer = setTimeout(function () {
-        replayStopTimer = null;
-        try { if (!audio.paused) audio.pause(); } catch (_) {}
+        try { audio.pause(); } catch (_) {}
         if (btn) btn.textContent = "🔊 Nghe lại câu này";
-      }, durMs);
+      }, Math.min(18000, Math.max(1500, Math.round((end - start) * 1000))));
     } catch (_) {}
   }
 
   function renderActiveBanner(ctx) {
     var box = document.getElementById("v54p-active-ctx");
     if (!box) return;
-    if (!ctx) {
-      box.hidden = true;
-      return;
-    }
+    if (!ctx) { box.hidden = true; return; }
     box.hidden = false;
-    var head = document.getElementById("v54p-active-label");
-    var quote = document.getElementById("v54p-active-quote");
-    var btn = document.getElementById("v54p-replay-line");
-    if (head) {
-      head.textContent = "🎙 Đang phát (Ch." + (ctx.chapter_number || "?") + "): " + ctx.speaker + " · " + ctx.voice_name;
-    }
-    if (quote) {
-      var snippet = ctx.text.length > 165 ? (ctx.text.slice(0, 165) + "…") : ctx.text;
-      quote.textContent = snippet ? ("“" + snippet + "”") : "";
-      quote.hidden = !snippet;
-    }
-    if (btn) btn.textContent = "🔊 Nghe lại câu này";
+    var lbl = document.getElementById("v54p-active-label");
+    var qt = document.getElementById("v54p-active-quote");
+    if (lbl) lbl.textContent = "🎙 Đang phát · " + ctx.speaker + " (" + ctx.voice_name + ")";
+    if (qt) qt.textContent = ctx.text ? ("“" + ctx.text.slice(0, 180) + (ctx.text.length > 180 ? "…" : "") + "”") : "";
   }
 
   function updateBadge() {
     var pill = document.getElementById("v50p-score-pill");
-    var num = document.getElementById("v50p-score-num");
     var rng = document.getElementById("v50p-score-range");
+    var num = document.getElementById("v50p-score-num");
     if (!pill) return;
-    if (curScore100 === null) {
+    if (curScore100 === null || curScore100 === undefined || isNaN(curScore100)) {
       pill.className = "v50p-pill sys";
-      pill.textContent = "⚪ Chưa chấm → Hệ thống tự đánh giá";
+      pill.textContent = "⚪ Chưa chấm — Hệ thống tự chọn theo điểm AI + tốc độ";
       if (num) num.value = "";
-      if (rng) rng.value = "80";
-    } else if (curScore100 >= 80) {
+      return;
+    }
+    if (rng) rng.value = String(curScore100);
+    if (num) num.value = String(curScore100);
+    if (curScore100 >= 80) {
       pill.className = "v50p-pill ok";
-      pill.textContent = "🟢 " + curScore100 + "/100 (≥80đ) → ƯU TIÊN DÙNG theo bạn";
-      if (num) num.value = String(curScore100);
-      if (rng) rng.value = String(curScore100);
+      pill.textContent = "✅ " + curScore100 + "/100đ — ƯU TIÊN DÙNG (Nếu bằng điểm ±2đ sẽ ưu tiên giọng render nhanh hơn ⚡)";
     } else {
       pill.className = "v50p-pill warn";
-      pill.textContent = "🟡 " + curScore100 + "/100 (<80đ) → Để hệ thống tự lựa chọn";
-      if (num) num.value = String(curScore100);
-      if (rng) rng.value = String(curScore100);
+      pill.textContent = "⚠ " + curScore100 + "/100đ (<80đ) — Để hệ thống tự chọn giọng tốt hơn";
     }
   }
 
   function renderChips() {
-    var ah = document.getElementById("v50p-arch");
-    var ch = document.getElementById("v50p-colors");
-    if (ah) {
-      ah.innerHTML = ARCHETYPES.map(function (a) {
-        return "<button type='button' class='v50p-chip" + (selArch.has(a.id) ? " on" : "") + "' data-p-arch='" + a.id + "'>" + a.label + "</button>";
+    document.querySelectorAll("#v50-pwa-modal [data-p-g]").forEach(function (b) {
+      b.classList.toggle("on", b.getAttribute("data-p-g") === selGender);
+    });
+    var aBox = document.getElementById("v50p-arch");
+    if (aBox) {
+      aBox.innerHTML = ARCHETYPES.map(function (a) {
+        return "<button type='button' class='v50p-chip " + (selArch.has(a.id) ? "on" : "") + "' data-a='" + esc(a.id) + "'>" + esc(a.label) + "</button>";
       }).join("");
-      ah.querySelectorAll("[data-p-arch]").forEach(function (b) {
+      aBox.querySelectorAll("[data-a]").forEach(function (b) {
         b.onclick = function () {
-          var id = b.getAttribute("data-p-arch");
+          var id = b.getAttribute("data-a");
           if (selArch.has(id)) selArch.delete(id); else selArch.add(id);
           renderChips();
         };
       });
     }
-    if (ch) {
-      var allC = VOICE_COLORS.slice();
-      selColors.forEach(function (c) {
-        if (!allC.some(function (x) { return x.id === c; })) allC.push({ id: c, label: c });
-      });
-      ch.innerHTML = allC.map(function (c) {
-        return "<button type='button' class='v50p-chip" + (selColors.has(c.id) ? " col-on" : "") + "' data-p-col='" + esc(c.id) + "'>" + esc(c.label) + "</button>";
+    var ageBox = document.getElementById("v50p-ages");
+    if (ageBox) {
+      ageBox.innerHTML = AGE_BANDS.map(function (ag) {
+        return "<button type='button' class='v50p-chip " + (selAges.has(ag.id) ? "age-on" : "") + "' data-age='" + esc(ag.id) + "'>" + esc(ag.label) + "</button>";
       }).join("");
-      ch.querySelectorAll("[data-p-col]").forEach(function (b) {
+      ageBox.querySelectorAll("[data-age]").forEach(function (b) {
         b.onclick = function () {
-          var id = b.getAttribute("data-p-col");
+          var id = b.getAttribute("data-age");
+          if (selAges.has(id)) selAges.delete(id); else selAges.add(id);
+          renderChips();
+        };
+      });
+    }
+    var cBox = document.getElementById("v50p-colors");
+    if (cBox) {
+      var list = VOICE_COLORS.slice();
+      selColors.forEach(function (c) {
+        if (!list.some(function (x) { return x.id === c || x.label === c; })) list.push({ id: c, label: c });
+      });
+      cBox.innerHTML = list.map(function (c) {
+        var active = selColors.has(c.id) || selColors.has(c.label);
+        return "<button type='button' class='v50p-chip " + (active ? "col-on" : "") + "' data-c='" + esc(c.id) + "'>" + esc(c.label) + "</button>";
+      }).join("");
+      cBox.querySelectorAll("[data-c]").forEach(function (b) {
+        b.onclick = function () {
+          var id = b.getAttribute("data-c");
           if (selColors.has(id)) selColors.delete(id); else selColors.add(id);
           renderChips();
         };
       });
     }
-    document.querySelectorAll("[data-p-g]").forEach(function (b) {
-      b.classList.toggle("on", b.getAttribute("data-p-g") === selGender);
-    });
   }
 
-  function matchVoiceInList(voices, ctx) {
-    if (!ctx) return null;
-    var vid = String(ctx.voice_id || "").toLowerCase();
-    var vnm = String(ctx.voice_name || "").toLowerCase();
+  function matchVoiceInList(voices, activeCtx) {
+    if (!activeCtx) return null;
+    var vid = String(activeCtx.voice_id || "").toLowerCase();
+    var vnm = String(activeCtx.voice_name || activeCtx.display_name || "").toLowerCase();
     for (var i = 0; i < voices.length; i++) {
       var v = voices[i];
       var gid = String(v.group_id || "").toLowerCase();
       var dn = String(v.display_name || "").toLowerCase();
-      if (gid === vid || (vnm && (dn === vnm || dn.indexOf(vnm) !== -1 || vnm.indexOf(dn) !== -1))) {
-        return v;
-      }
+      if (gid === vid || (vnm && (dn === vnm || dn.indexOf(vnm) !== -1 || vnm.indexOf(dn) !== -1))) return v;
     }
     return null;
+  }
+
+  function renderSpeedStrip(v) {
+    var box = document.getElementById("v546-modal-speed");
+    if (!box || !v) return;
+    var eng = v.engine_label || (v.engine_source === "piper" ? "🚀 Piper ONNX" : (v.engine_source === "vieneu" ? "⚡ VieNeu Preset" : "🎙 Voice Forge"));
+    var sec = v.avg_render_sec_per_line != null ? (Number(v.avg_render_sec_per_line).toFixed(2) + "s/câu") : "—";
+    var rtf = v.rtf != null ? ("RTF " + Number(v.rtf).toFixed(2) + "×") : "";
+    var spd = v.speed_label || "";
+    var playHtml = "";
+    if (v.ref_file_id || v.ref_m4a_name) playHtml += " <button type='button' class='v50p-chip' id='v546-modal-play-ref'>▶ Nghe mẫu gốc</button>";
+    if (v.clone_file_id || v.clone_m4a_name) playHtml += " <button type='button' class='v50p-chip' id='v546-modal-play-clone'>🎙 Nghe Clone</button>";
+    box.innerHTML = "<span><strong>" + esc(eng) + "</strong> · Tốc độ thực tế: <strong style='color:#6ee7b7'>" + esc(sec) + "</strong> " + esc(rtf) + " " + esc(spd) + "</span>" + playHtml;
+    var app = getApp();
+    document.getElementById("v546-modal-play-ref")?.addEventListener("click", function () { app?.playAuditionClip?.(v, "ref"); });
+    document.getElementById("v546-modal-play-clone")?.addEventListener("click", function () { app?.playAuditionClip?.(v, "clone"); });
   }
 
   function populateVoiceSelect(activeCtx) {
@@ -241,35 +279,28 @@
     var sel = document.getElementById("v50p-voice-sel");
     if (!sel) return;
     var rawVoices = (app && app._auditionManifest && app._auditionManifest.voices) || [];
-    var voices = rawVoices.slice(0, 200);
+    var voices = rawVoices.slice();
     if (!voices.length) {
       voices = [
-        { group_id: "piper:luong-ngoc-ngan", display_name: "Piper Ngọc Ngạn (Dẫn chuyện)", verified_gender: "male", score_total: 9.5 },
-        { group_id: "vf45_voiceforge-cl0295_e06c4a", display_name: "voiceforge cl0295 (Tier S)", verified_gender: "male", score_total: 9.2 },
-        { group_id: "vf45_char-girl-c01-b02_8b4c70", display_name: "CHAR GIRL C01 B02 (Tier S)", verified_gender: "female", score_total: 9.1 }
+        { group_id: "piper:luong-ngoc-ngan", display_name: "Piper Ngọc Ngạn (Dẫn chuyện)", engine_source: "piper", verified_gender: "male", score_total: 9.6, avg_render_sec_per_line: 0.25 }
       ];
     } else if (!voices.some(function (x) { return x.group_id === "piper:luong-ngoc-ngan"; })) {
-      voices.unshift({ group_id: "piper:luong-ngoc-ngan", display_name: "Piper Ngọc Ngạn (Dẫn chuyện)", verified_gender: "male", score_total: 9.5 });
+      voices.unshift({ group_id: "piper:luong-ngoc-ngan", display_name: "Piper Ngọc Ngạn (Dẫn chuyện)", engine_source: "piper", verified_gender: "male", score_total: 9.6, avg_render_sec_per_line: 0.25 });
     }
-
-    // Auto-lock onto active speaker's voice if currently playing
     var lockedVoice = matchVoiceInList(voices, activeCtx);
     if (activeCtx && !lockedVoice) {
-      lockedVoice = {
-        group_id: activeCtx.voice_id,
-        display_name: activeCtx.display_name,
-        verified_gender: "male",
-        score_total: 8.5
-      };
+      lockedVoice = { group_id: activeCtx.voice_id, display_name: activeCtx.display_name, verified_gender: "male", score_total: 8.5 };
       voices.unshift(lockedVoice);
     }
+    curVoiceList = voices;
 
     var ratings = (app && app.progressDoc && app.progressDoc.voice_ratings) || {};
     sel.innerHTML = voices.map(function (v) {
       var r = ratings[v.group_id] || {};
-      var u100 = (r.user_score_100 !== undefined && r.user_score_100 !== null) ? (" [" + r.user_score_100 + "đ]") : "";
+      var u100 = (r.user_score_100 !== undefined && r.user_score_100 !== null) ? (" [✓ " + r.user_score_100 + "đ]") : " [Chưa chấm]";
       var tag = (lockedVoice && v.group_id === lockedVoice.group_id) ? "▶ ĐANG PHÁT · " : "";
-      return "<option value='" + esc(v.group_id) + "'>" + esc(tag + (r.user_alias || v.display_name) + u100) + "</option>";
+      var spd = v.avg_render_sec_per_line != null ? (" · " + Number(v.avg_render_sec_per_line).toFixed(2) + "s") : "";
+      return "<option value='" + esc(v.group_id) + "'>" + esc(tag + (r.user_alias || v.display_name) + spd + u100) + "</option>";
     }).join("");
     sel.onchange = function () {
       var v = voices.find(function (x) { return x.group_id === sel.value; }) || voices[0];
@@ -286,15 +317,75 @@
     var app = getApp();
     var r = (app && app.progressDoc && app.progressDoc.voice_ratings && app.progressDoc.voice_ratings[v.group_id]) || {};
     selGender = r.user_gender || v.verified_gender || (v.gender === "nu" ? "female" : "male");
-    selArch = new Set(r.suitable_archetypes || r.recommended_roles || []);
+    selArch = new Set(r.suitable_archetypes || []);
+    selAges = new Set(r.age_bands || []);
     selColors = new Set(r.voice_colors || []);
     curScore100 = (r.user_score_100 !== undefined && r.user_score_100 !== null)
       ? parseInt(r.user_score_100, 10)
       : (r.score && Number(r.score) > 0 ? Math.round(Number(r.score) * 10) : null);
     document.getElementById("v50p-alias").value = r.user_alias || "";
     document.getElementById("v50p-comment").value = r.user_comment || r.note || "";
+    renderSpeedStrip(v);
     updateBadge();
     renderChips();
+  }
+
+  function saveCurrentRating(andNextUnrated) {
+    var app = getApp();
+    if (!app || !curVoice) return;
+    app.progressDoc = app.progressDoc || {};
+    app.progressDoc.voice_ratings = app.progressDoc.voice_ratings || {};
+    var prev = app.progressDoc.voice_ratings[curVoice.group_id] || {};
+    app.progressDoc.voice_ratings[curVoice.group_id] = Object.assign({}, prev, {
+      voice_id: curVoice.group_id,
+      display_name: curVoice.display_name,
+      engine_source: curVoice.engine_source || "voiceforge",
+      avg_render_sec_per_line: curVoice.avg_render_sec_per_line || null,
+      score: curScore100 !== null ? (curScore100 / 10.0) : 0,
+      user_score_100: curScore100,
+      suitable_archetypes: Array.from(selArch),
+      age_bands: Array.from(selAges),
+      voice_colors: Array.from(selColors),
+      user_gender: selGender,
+      user_alias: (document.getElementById("v50p-alias").value || "").trim(),
+      user_comment: (document.getElementById("v50p-comment").value || "").trim(),
+      note: (document.getElementById("v50p-comment").value || "").trim(),
+      speaker_context: (curActiveCtx && curActiveCtx.speaker) || "",
+      chapter_number: (curActiveCtx && curActiveCtx.chapter_number) || Number(app.activeReadChapterNum || 0),
+      device: (app.cfg && app.cfg.deviceName) || "Mobile-PWA",
+      updated_at: new Date().toISOString()
+    });
+    if (typeof app.saveLocalProgress === "function") app.saveLocalProgress();
+    else if (typeof app.saveProgressLocal === "function") app.saveProgressLocal();
+    if (typeof app.syncProgress === "function") app.syncProgress("v546_voice_rating_100");
+    if (typeof app.renderVoiceAuditionArena === "function") app.renderVoiceAuditionArena();
+    if (typeof app.toast === "function") {
+      app.toast("✅ Đã lưu \"" + curVoice.display_name + "\": " + (curScore100 === null ? "Hệ thống tự chọn" : (curScore100 + "/100đ")) + " · Sync V3!");
+    }
+
+    if (andNextUnrated && curVoiceList.length) {
+      var ratings = app.progressDoc.voice_ratings || {};
+      var idx = curVoiceList.findIndex(function (x) { return x.group_id === curVoice.group_id; });
+      var nextV = null;
+      for (var step = 1; step <= curVoiceList.length; step++) {
+        var cand = curVoiceList[(idx + step) % curVoiceList.length];
+        var rr = ratings[cand.group_id];
+        if (!rr || rr.user_score_100 === undefined || rr.user_score_100 === null) {
+          nextV = cand; break;
+        }
+      }
+      if (nextV) {
+        var sel = document.getElementById("v50p-voice-sel");
+        if (sel) sel.value = nextV.group_id;
+        loadVoiceIntoForm(nextV);
+        return;
+      } else {
+        app?.toast?.("🎉 Tuyệt vời! Bạn đã chấm xong toàn bộ giọng trong danh sách hiện tại!");
+      }
+    }
+    stopReplayTimer();
+    var bg = document.getElementById("v50-pwa-modal-bg");
+    if (bg) bg.style.display = "none";
   }
 
   function openForActiveLine() {
@@ -312,7 +403,7 @@
     btn.id = "v50-pwa-open-btn";
     btn.type = "button";
     btn.textContent = "🎙 100đ";
-    btn.title = "Chấm điểm giọng đang phát 0–100đ · 12 kiểu nhân vật · 16 màu giọng";
+    btn.title = "Chấm điểm giọng 0–100đ · 22 vai · 5 độ tuổi · 20 màu giọng · Tốc độ render";
     btn.onclick = openForActiveLine;
     var actHost = document.querySelector(".pwa-actions");
     if (actHost) actHost.insertBefore(btn, actHost.firstChild);
@@ -323,7 +414,7 @@
     bg.innerHTML = [
       "<div id='v50-pwa-modal'>",
       "  <div style='display:flex;justify-content:space-between;align-items:center;'>",
-      "    <strong style='font-size:15px;color:#fbbf24;'>🎙 Đánh Giá Giọng Thống Nhất (0–100đ · 12 Kiểu NV · 16 Màu Giọng)</strong>",
+      "    <strong style='font-size:15px;color:#fbbf24;'>🎙 Chấm Điểm Giọng Chi Tiết (0–100đ · 22 Vai · 5 Tuổi · 20 Màu · Tốc Độ)</strong>",
       "    <button type='button' id='v50p-close' class='v50p-chip'>✕</button>",
       "  </div>",
       "  <div id='v54p-active-ctx' class='v54-active-ctx' hidden>",
@@ -333,25 +424,29 @@
       "    </div>",
       "    <div id='v54p-active-quote' class='v54-active-quote'></div>",
       "  </div>",
-      "  <p style='font-size:12px;color:#94a3b8;margin:6px 0;'>≥ 80đ: Ưu tiên tuyệt đối dùng theo bạn · &lt; 80đ hoặc Chưa chấm: Để hệ thống tự chọn (đồng bộ 2 chiều Drive 5TB).</p>",
-      "  <select id='v50p-voice-sel' class='pwa-select' style='width:100%;margin-bottom:10px;'></select>",
+      "  <p style='font-size:11.8px;color:#94a3b8;margin:6px 0;'>≥ 80đ: Ưu tiên tuyệt đối dùng theo bạn (bằng điểm ±2đ sẽ ưu tiên giọng render nhanh hơn ⚡) · &lt; 80đ hoặc Chưa chấm: Hệ thống tự chọn.</p>",
+      "  <select id='v50p-voice-sel' class='pwa-select' style='width:100%;margin-bottom:6px;'></select>",
+      "  <div id='v546-modal-speed' class='v546-speed-strip'></div>",
       "  <div style='display:flex;align-items:center;gap:8px;flex-wrap:wrap;'>",
-      "    <input id='v50p-score-range' type='range' min='0' max='100' step='1' value='80' style='flex:1;min-width:140px;'/>",
+      "    <input id='v50p-score-range' type='range' min='0' max='100' step='1' value='85' style='flex:1;min-width:140px;'/>",
       "    <input id='v50p-score-num' type='number' min='0' max='100' placeholder='Chưa chấm' class='pwa-input' style='width:88px;text-align:center;font-weight:700;'/>",
       "    <button type='button' id='v50p-clear' class='v50p-chip'>↺ Hệ thống chấm</button>",
       "  </div>",
       "  <div id='v50p-score-pill' class='v50p-pill sys'>⚪ Chưa chấm</div>",
-      "  <div style='margin-top:10px;font-size:12px;color:#94a3b8;'>Giới tính:</div>",
-      "  <div class='v50p-chips'><button type='button' class='v50p-chip' data-p-g='male'>♂ Nam</button><button type='button' class='v50p-chip' data-p-g='female'>♀ Nữ</button><button type='button' class='v50p-chip' data-p-g='youth'>🧒 Trẻ em/Thiếu niên</button></div>",
-      "  <div style='font-size:12px;color:#94a3b8;'>Kiểu nhân vật phù hợp (12 chuẩn):</div><div id='v50p-arch' class='v50p-chips'></div>",
-      "  <div style='font-size:12px;color:#94a3b8;'>Màu giọng (16 chuẩn):</div><div id='v50p-colors' class='v50p-chips'></div>",
-      "  <div style='display:flex;gap:6px;margin-bottom:8px;'><input id='v50p-custom-col' class='pwa-input' style='flex:1;' placeholder='Thêm màu giọng khác...'/><button type='button' id='v50p-add-col' class='v50p-chip'>+ Thêm</button></div>",
-      "  <input id='v50p-alias' class='pwa-input' style='width:100%;margin-bottom:6px;' placeholder='Bí danh gợi nhớ...'/>",
-      "  <input id='v50p-comment' class='pwa-input' style='width:100%;margin-bottom:10px;' placeholder='Nhận xét của bạn...'/>",
-      "  <button type='button' id='v50p-save' class='btn btn-primary' style='width:100%;'>💾 Lưu &amp; Đồng Bộ Google Drive 5TB</button>",
+      "  <div style='margin-top:8px;font-size:12px;color:#94a3b8;font-weight:700'>1. Giới tính giọng:</div>",
+      "  <div class='v50p-chips'><button type='button' class='v50p-chip' data-p-g='male'>♂ Nam</button><button type='button' class='v50p-chip' data-p-g='female'>♀ Nữ</button><button type='button' class='v50p-chip' data-p-g='youth'>🧒 Trẻ em / Thiếu niên</button></div>",
+      "  <div style='font-size:12px;color:#94a3b8;font-weight:700'>2. Độ tuổi phù hợp (5 mức):</div><div id='v50p-ages' class='v50p-chips'></div>",
+      "  <div style='font-size:12px;color:#94a3b8;font-weight:700'>3. Vai diễn &amp; Hình mẫu nhân vật (22 vai):</div><div id='v50p-arch' class='v50p-chips'></div>",
+      "  <div style='font-size:12px;color:#94a3b8;font-weight:700'>4. Màu giọng &amp; Tính cách (20 đặc trưng):</div><div id='v50p-colors' class='v50p-chips'></div>",
+      "  <div style='display:flex;gap:6px;margin-bottom:8px;'><input id='v50p-custom-col' class='pwa-input' style='flex:1;' placeholder='Thêm màu giọng / tính cách khác...'/><button type='button' id='v50p-add-col' class='v50p-chip'>+ Thêm</button></div>",
+      "  <input id='v50p-alias' class='pwa-input' style='width:100%;margin-bottom:6px;' placeholder='Bí danh gợi nhớ (vd: Giọng Khương Vọng chuẩn, Giọng Đế vương trầm)...'/>",
+      "  <input id='v50p-comment' class='pwa-input' style='width:100%;margin-bottom:10px;' placeholder='Nhận xét chi tiết của bạn...'/>",
+      "  <div style='display:flex;gap:8px;flex-wrap:wrap'>",
+      "    <button type='button' id='v50p-save' class='btn btn-secondary' style='flex:1'>💾 Lưu &amp; Đóng</button>",
+      "    <button type='button' id='v50p-save-next' class='btn btn-primary' style='flex:1.4'>⏭ Lưu &amp; Chấm giọng chưa chấm tiếp theo</button>",
+      "  </div>",
       "  <hr style='border:0;border-top:1px solid #334155;margin:12px 0;'/>",
-      "  <div style='font-size:12px;color:#cbd5e1;margin-bottom:6px;'><strong>📚 Quy Trình Bible-First Toàn Truyện (Cho Mọi Sách Mới):</strong> Quét toàn bộ chương → Bách khoa Nhân vật, Thế giới, Quan hệ, Biến cố → Dựng trọn bộ Model Ảnh &amp; Phân vai Giọng trước khi Render.</div>",
-      "  <button type='button' id='v50p-build-bible' class='btn btn-secondary' style='width:100%;'>🧬 Gửi lệnh PC: Xây Character Bible Toàn Truyện (Pha 1+2)</button>",
+      "  <button type='button' id='v50p-build-bible' class='btn btn-ghost btn-sm' style='width:100%;'>🧬 Gửi lệnh PC: Xây Character Bible Toàn Truyện (Pha 1+2)</button>",
       "</div>"
     ].join("");
     document.body.appendChild(bg);
@@ -385,34 +480,8 @@
       var v = (inp.value || "").trim();
       if (v) { selColors.add(v); inp.value = ""; renderChips(); }
     };
-    document.getElementById("v50p-save").onclick = function () {
-      var app = getApp();
-      if (!app || !curVoice) return;
-      app.progressDoc = app.progressDoc || {};
-      app.progressDoc.voice_ratings = app.progressDoc.voice_ratings || {};
-      app.progressDoc.voice_ratings[curVoice.group_id] = {
-        voice_id: curVoice.group_id,
-        display_name: curVoice.display_name,
-        score: curScore100 !== null ? (curScore100 / 10.0) : 0,
-        user_score_100: curScore100,
-        suitable_archetypes: Array.from(selArch),
-        voice_colors: Array.from(selColors),
-        user_gender: selGender,
-        user_alias: (document.getElementById("v50p-alias").value || "").trim(),
-        user_comment: (document.getElementById("v50p-comment").value || "").trim(),
-        note: (document.getElementById("v50p-comment").value || "").trim(),
-        speaker_context: (curActiveCtx && curActiveCtx.speaker) || "",
-        chapter_number: (curActiveCtx && curActiveCtx.chapter_number) || Number(app.activeReadChapterNum || 0),
-        device: (app.cfg && app.cfg.deviceName) || "Mobile-PWA",
-        updated_at: new Date().toISOString()
-      };
-      if (typeof app.saveLocalProgress === "function") app.saveLocalProgress();
-      else if (typeof app.saveProgressLocal === "function") app.saveProgressLocal();
-      if (typeof app.syncProgress === "function") app.syncProgress("v54_voice_rating_100");
-      if (typeof app.toast === "function") app.toast("✅ Đã lưu đánh giá giọng (" + (curScore100 === null ? "Hệ thống tự chọn" : (curScore100 + "/100đ")) + ") · Sync V3!");
-      stopReplayTimer();
-      bg.style.display = "none";
-    };
+    document.getElementById("v50p-save").onclick = function () { saveCurrentRating(false); };
+    document.getElementById("v50p-save-next").onclick = function () { saveCurrentRating(true); };
   }
 
   function openForVoice(voiceObj) {
@@ -433,7 +502,10 @@
     openForActiveLine: openForActiveLine,
     openForVoice: openForVoice,
     getActiveVoiceContext: getActiveVoiceContext,
-    replayActiveLine: replayActiveLine
+    replayActiveLine: replayActiveLine,
+    ARCHETYPES: ARCHETYPES,
+    AGE_BANDS: AGE_BANDS,
+    VOICE_COLORS: VOICE_COLORS
   };
 
   function init() { injectStyles(); buildUI(); }

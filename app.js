@@ -779,9 +779,26 @@
       document.getElementById("btn-open-audition-arena")?.addEventListener("click", () => this.switchTab("audition"));
       document.getElementById("btn-pwa-open-audition-from-listen")?.addEventListener("click", () => this.switchTab("audition"));
       document.getElementById("btn-pwa-audition-reload")?.addEventListener("click", () => this.loadVoiceAuditionArena(true));
-      ["pwa-aud-search", "pwa-aud-tier", "pwa-aud-gender", "pwa-aud-accent"].forEach((id) => {
+      ["pwa-aud-search", "pwa-aud-source", "pwa-aud-tier", "pwa-aud-gender", "pwa-aud-accent", "pwa-aud-sort"].forEach((id) => {
         const el = document.getElementById(id);
-        if (el) el.addEventListener(id === "pwa-aud-search" ? "input" : "change", () => this.renderVoiceAuditionArena());
+        if (el) el.addEventListener(id === "pwa-aud-search" ? "input" : "change", () => {
+          this._audPageLimit = 60;
+          this.renderVoiceAuditionArena();
+        });
+      });
+      document.querySelectorAll("[data-aud-status]").forEach((btn) => {
+        btn.addEventListener("click", () => {
+          this._audStatusFilter = btn.getAttribute("data-aud-status") || "unrated";
+          this._audPageLimit = 60;
+          document.querySelectorAll("[data-aud-status]").forEach((b) => {
+            const on = b === btn;
+            b.classList.toggle("is-active", on);
+            b.classList.toggle("btn-primary", on);
+            b.classList.toggle("btn-secondary", !on && b.getAttribute("data-aud-status") === "rated");
+            b.classList.toggle("btn-ghost", !on && b.getAttribute("data-aud-status") !== "rated");
+          });
+          this.renderVoiceAuditionArena();
+        });
       });
       document.getElementById("btn-opfs-prune-old")?.addEventListener("click", () => this.pruneCompletedOpfsChapters(3));
       // V54.0E: Mobile collapsible Read & Cinema toolbars
@@ -3000,7 +3017,13 @@
         return;
       }
       if (sumEl) {
-        sumEl.textContent = `✓ Đã nạp ${manifest.voices.length} giọng Voice Forge Tier S & A (từ tổng ${manifest.total_scanned || 400}+ tệp) · Chấm điểm sẽ tự Sync V3 về PC!`;
+        const cb = manifest.counts_by_engine || {};
+        const vRatings = (this.progressDoc && this.progressDoc.voice_ratings) || {};
+        const ratedN = manifest.voices.filter((x) => {
+          const r = vRatings[x.group_id];
+          return r && (r.user_score_100 !== undefined && r.user_score_100 !== null);
+        }).length;
+        sumEl.textContent = `✓ Toàn kho ${manifest.voices.length} giọng (Piper ${cb.piper || 1} · VieNeu ${cb.vieneu || 0} · Voice Forge ${cb.voiceforge || manifest.voices.length}) · Đã chấm ${ratedN}/${manifest.voices.length} · Sync V3 về PC!`;
       }
       this.renderVoiceAuditionArena();
     },
@@ -3009,30 +3032,82 @@
       const listEl = document.getElementById("pwa-audition-list");
       const m = this._auditionManifest;
       if (!listEl || !m || !Array.isArray(m.voices)) return;
+      const statusTab = this._audStatusFilter || "unrated";
+      const pageLimit = this._audPageLimit || 60;
       const q = (document.getElementById("pwa-aud-search")?.value || "").trim().toLowerCase();
+      const source = document.getElementById("pwa-aud-source")?.value || "all";
       const tier = document.getElementById("pwa-aud-tier")?.value || "all";
       const gender = document.getElementById("pwa-aud-gender")?.value || "all";
       const accent = document.getElementById("pwa-aud-accent")?.value || "all";
+      const sortMode = document.getElementById("pwa-aud-sort")?.value || "unrated_first";
+
+      const vRatings = (this.progressDoc && this.progressDoc.voice_ratings) || {};
+      const isRatedFn = (v) => {
+        const r = vRatings[v.group_id];
+        return Boolean(r && r.user_score_100 !== undefined && r.user_score_100 !== null);
+      };
+
+      // Update live counts for Chưa chấm / Đã chấm / Tất cả tabs!
+      let totalRated = 0;
+      m.voices.forEach((v) => { if (isRatedFn(v)) totalRated++; });
+      const totalUnrated = m.voices.length - totalRated;
+      const bUn = document.getElementById("btn-aud-tab-unrated");
+      const bRa = document.getElementById("btn-aud-tab-rated");
+      const bAl = document.getElementById("btn-aud-tab-all");
+      if (bUn) bUn.textContent = `📋 Chưa chấm (${totalUnrated})`;
+      if (bRa) bRa.textContent = `✅ Đã chấm (${totalRated})`;
+      if (bAl) bAl.textContent = `📚 Tất cả (${m.voices.length})`;
 
       const filtered = m.voices.filter((v) => {
-        if (tier !== "all" && v.tier !== tier) return false;
-        if (gender !== "all" && v.gender !== gender) return false;
+        const rated = isRatedFn(v);
+        if (statusTab === "unrated" && rated) return false;
+        if (statusTab === "rated" && !rated) return false;
+        const eng = v.engine_source || "voiceforge";
+        if (source !== "all" && eng !== source) return false;
+        const cur = vRatings[v.group_id] || {};
+        const effG = cur.user_gender || v.verified_gender || (v.gender === "nu" ? "female" : "male");
+        if (tier === "conflict") {
+          if (!(v.gender_conflict && !cur.user_gender)) return false;
+        } else if (tier !== "all" && v.tier !== tier) {
+          return false;
+        }
+        if (gender === "nam" && effG !== "male") return false;
+        if (gender === "nu" && effG !== "female") return false;
         if (accent !== "all" && v.accent !== accent) return false;
         if (q) {
-          const hay = `${v.display_name} ${v.review_note || ""} ${v.recommended_roles || ""} ${v.accent_label || ""}`.toLowerCase();
+          const hay = `${v.display_name} ${v.engine_label || ""} ${v.engine_source || ""} ${cur.user_alias || ""} ${cur.user_comment || ""} ${v.review_note || ""} ${v.recommended_roles || ""}`.toLowerCase();
           if (!hay.includes(q)) return false;
         }
         return true;
       });
 
+      filtered.sort((a, b) => {
+        const ra = vRatings[a.group_id] || {};
+        const rb = vRatings[b.group_id] || {};
+        const sa = ra.user_score_100 != null ? Number(ra.user_score_100) : Math.round(Number(a.score_total || 8) * 10);
+        const sb = rb.user_score_100 != null ? Number(rb.user_score_100) : Math.round(Number(b.score_total || 8) * 10);
+        const spA = Number(a.avg_render_sec_per_line || 2.5);
+        const spB = Number(b.avg_render_sec_per_line || 2.5);
+        if (sortMode === "speed_fast") return spA - spB || sb - sa;
+        if (sortMode === "score_desc") return sb - sa || spA - spB;
+        if (sortMode === "name_asc") return String(a.display_name || "").localeCompare(String(b.display_name || ""), "vi");
+        // Default: Piper & VieNeu presets first when unrated, then score desc + speed tie-breaker!
+        const rankEng = (v) => (v.engine_source === "piper" ? 0 : (v.engine_source === "vieneu" ? 1 : 2));
+        if (statusTab === "unrated" && source === "all") {
+          const re = rankEng(a) - rankEng(b);
+          if (re !== 0) return re;
+        }
+        if (Math.abs(sb - sa) <= 2) return spA - spB;
+        return sb - sa;
+      });
+
       listEl.innerHTML = "";
       if (!filtered.length) {
-        listEl.innerHTML = `<div class="muted" style="padding:12px">Không có giọng nào khớp bộ lọc.</div>`;
+        listEl.innerHTML = `<div class="muted" style="padding:12px">${statusTab === "rated" ? "Chưa có giọng nào được chấm trong bộ lọc này — chuyển sang tab 📋 Chưa chấm để bắt đầu!" : "🎉 Không còn giọng nào khớp bộ lọc này!"}</div>`;
         return;
       }
 
-      const vRatings = (this.progressDoc && this.progressDoc.voice_ratings) || {};
-      filtered.slice(0, 100).forEach((v) => {
+      filtered.slice(0, pageLimit).forEach((v) => {
         const cur = vRatings[v.group_id] || {};
         const sys100 = Math.round(Number(v.score_total || 8.0) * 10);
         const cur100 = (cur.user_score_100 !== undefined && cur.user_score_100 !== null)
@@ -3040,26 +3115,37 @@
           : (cur.score ? Math.round(Number(cur.score) * 10) : sys100);
         const isUserRated = cur.user_score_100 !== undefined && cur.user_score_100 !== null;
         const card = document.createElement("div");
-        card.className = "pwa-aud-card" + (v.tier === "Tier S" ? " is-tier-s" : "");
+        card.className = "pwa-aud-card" + (v.tier === "Tier S" || v.tier === "Tier S+" ? " is-tier-s" : "");
         const cerPct = v.clone_cer_vi != null ? `${Math.round(Number(v.clone_cer_vi) * 1000) / 10}%` : "—";
+        const engBadge = v.engine_label || (v.engine_source === "piper" ? "🚀 Piper" : (v.engine_source === "vieneu" ? "⚡ VieNeu" : "🎙 Voice Forge"));
+        const secStr = v.avg_render_sec_per_line != null ? `${Number(v.avg_render_sec_per_line).toFixed(2)}s/câu` : "—";
+        const rtfStr = v.rtf != null ? `RTF ${Number(v.rtf).toFixed(2)}×` : "";
+        const spdLbl = v.speed_label || "";
+        const tagsPreview = [
+          ...(cur.age_bands || []),
+          ...(cur.suitable_archetypes || []),
+          ...(cur.voice_colors || [])
+        ].slice(0, 5).join(" · ");
         card.innerHTML = `
           <div class="pwa-aud-head">
             <div>
               <strong>${nfc(cur.user_alias || v.display_name)}</strong>
-              <div class="muted" style="font-size:12px">${(cur.user_gender || (v.gender === "nu" ? "female" : "male")) === "female" ? "♀ Nữ" : "♂ Nam"} · ${nfc(v.accent_label || "Trung tính")} · ${nfc((cur.suitable_archetypes && cur.suitable_archetypes.length ? cur.suitable_archetypes.join(", ") : v.recommended_roles) || "Đa vai")}</div>
+              <div class="muted" style="font-size:12px">${nfc(engBadge)} · ${(cur.user_gender || v.verified_gender || (v.gender === "nu" ? "female" : "male")) === "female" ? "♀ Nữ" : "♂ Nam"} · ${nfc(v.accent_label || "Trung tính")}</div>
+              ${tagsPreview ? `<div style="font-size:11.5px;color:#6ee7b7;margin-top:2px">🏷 ${nfc(tagsPreview)}</div>` : `<div class="muted" style="font-size:11.5px">${nfc(v.recommended_roles || "Đa vai")}</div>`}
             </div>
-            <span class="pwa-aud-badge ${v.tier === "Tier A" ? "tier-a" : ""}">${nfc(v.tier)} · ${isUserRated ? ("Bạn " + cur100 + "đ") : ("HT " + sys100 + "đ")}</span>
+            <span class="pwa-aud-badge ${v.tier === "Tier A" ? "tier-a" : ""}">${nfc(v.tier)} · ${isUserRated ? ("✓ Bạn " + cur100 + "đ") : ("HT " + sys100 + "đ")}</span>
           </div>
           <div class="pwa-aud-meta">
+            <span style="color:#6ee7b7;font-weight:700">${nfc(spdLbl || "⏱")} ${secStr} ${rtfStr}</span>
             <span>SNR: ${v.snr_db || 0} dB</span>
             <span>F0: ${v.pitch_f0_hz || 0} Hz</span>
-            <span>Clone CER: ${cerPct}</span>
+            <span>CER: ${cerPct}</span>
           </div>
-          <p class="pwa-aud-review">${nfc(v.review_note || "")}</p>
+          <p class="pwa-aud-review">${nfc(cur.user_comment || v.review_note || "")}</p>
           <div class="pwa-aud-btns">
-            ${v.ref_file_id || v.ref_m4a_name ? `<button type="button" class="btn btn-secondary btn-sm" data-aud-play="ref">▶ WAV gốc</button>` : ""}
+            ${v.ref_file_id || v.ref_m4a_name ? `<button type="button" class="btn btn-secondary btn-sm" data-aud-play="ref">▶ Nghe mẫu</button>` : ""}
             ${v.clone_file_id || v.clone_m4a_name ? `<button type="button" class="btn btn-primary btn-sm" data-aud-play="clone">🎙 Bản Clone</button>` : ""}
-            <button type="button" class="btn btn-accent btn-sm" data-aud-detail>🎭 12 vai &amp; màu</button>
+            <button type="button" class="btn btn-accent btn-sm" data-aud-detail>🎭 22 vai · 5 tuổi · 20 màu</button>
             <button type="button" class="btn btn-ghost btn-sm ${cur.is_top ? "is-active" : ""}" data-aud-top>${cur.is_top ? "★ Top" : "☆ Top"}</button>
             <button type="button" class="btn btn-ghost btn-sm ${cur.is_hidden ? "is-active" : ""}" data-aud-bad>${cur.is_hidden ? "🚫 Đã loại" : "🚫 Loại"}</button>
           </div>
@@ -3102,6 +3188,8 @@
             ...cur,
             voice_id: v.group_id,
             display_name: nfc(v.display_name),
+            engine_source: v.engine_source || "voiceforge",
+            avg_render_sec_per_line: v.avg_render_sec_per_line || null,
             score: score100 / 10.0,
             user_score_100: score100,
             is_top: stTop,
@@ -3114,6 +3202,7 @@
           this.saveLocalProgress();
           this.syncProgress("voice_audition_rating");
           this.toast(`✓ Đã lưu "${nfc(v.display_name)}": ${score100}/100đ ${score100 >= 80 ? "(Ưu tiên dùng)" : "(HT tự chọn)"} · Sync V3!`);
+          this.renderVoiceAuditionArena();
         });
 
         card.querySelectorAll("[data-aud-play]").forEach((pBtn) => {
@@ -3122,6 +3211,19 @@
 
         listEl.appendChild(card);
       });
+
+      if (filtered.length > pageLimit) {
+        const moreBtn = document.createElement("button");
+        moreBtn.type = "button";
+        moreBtn.className = "btn btn-secondary full";
+        moreBtn.style.marginTop = "10px";
+        moreBtn.textContent = `⬇ Hiển thị thêm +60 giọng (đang hiện ${pageLimit} / ${filtered.length} giọng)`;
+        moreBtn.addEventListener("click", () => {
+          this._audPageLimit = pageLimit + 60;
+          this.renderVoiceAuditionArena();
+        });
+        listEl.appendChild(moreBtn);
+      }
     },
 
     async playAuditionClip(v, kind) {

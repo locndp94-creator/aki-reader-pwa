@@ -19,6 +19,8 @@
     const app = getApp();
     const m = app && app._auditionManifest;
     if (!m || !Array.isArray(m.voices)) return [];
+    const statusTab = app._audStatusFilter || "unrated";
+    const source = document.getElementById("pwa-aud-source")?.value || "all";
     const tier = document.getElementById("pwa-aud-tier")?.value || "all";
     const gender = document.getElementById("pwa-aud-gender")?.value || "all";
     const accent = document.getElementById("pwa-aud-accent")?.value || "all";
@@ -26,6 +28,11 @@
     const ratings = (app.progressDoc && app.progressDoc.voice_ratings) || {};
     return m.voices.filter((v) => {
       const ur = ratings[v.group_id] || {};
+      const isRated = ur.user_score_100 !== undefined && ur.user_score_100 !== null;
+      if (statusTab === "unrated" && isRated) return false;
+      if (statusTab === "rated" && !isRated) return false;
+      const eng = v.engine_source || "voiceforge";
+      if (source !== "all" && eng !== source) return false;
       const effG = ur.user_gender || v.verified_gender || (v.gender === "nu" ? "female" : "male");
       if (tier === "conflict" && !(v.gender_conflict && !ur.user_gender)) return false;
       if (tier !== "all" && tier !== "conflict" && v.tier !== tier) return false;
@@ -33,7 +40,7 @@
       if (gender === "nu" && effG !== "female") return false;
       if (accent !== "all" && v.accent !== accent) return false;
       if (q) {
-        const hay = `${v.display_name} ${ur.user_alias || ""} ${ur.user_comment || ""} ${v.review_note || ""} ${v.recommended_roles || ""}`.toLowerCase();
+        const hay = `${v.display_name} ${v.engine_label || ""} ${ur.user_alias || ""} ${ur.user_comment || ""} ${v.review_note || ""} ${v.recommended_roles || ""}`.toLowerCase();
         if (!hay.includes(q)) return false;
       }
       return true;
@@ -69,7 +76,7 @@
     document.getElementById("pwa-tr-progress").textContent = `⚡ Đã duyệt ${ratedCount} / ${triageList.length} giọng (Đang xem #${triageIdx + 1})`;
     document.getElementById("pwa-tr-fill").style.width = `${Math.round((ratedCount / Math.max(1, triageList.length)) * 100)}%`;
     document.getElementById("pwa-tr-name").textContent = cur.user_alias || v.display_name;
-    document.getElementById("pwa-tr-sub").textContent = `${effG === "female" ? "♀ Nữ" : (effG === "youth" ? "🧒 Thiếu niên" : "♂ Nam")} · F0 ${v.pitch_f0_hz || 0} Hz · SNR ${v.snr_db || 0} dB · ${v.accent_label || "Trung tính"}`;
+    document.getElementById("pwa-tr-sub").textContent = `${v.engine_label || "Voice Forge"} · ${effG === "female" ? "♀ Nữ" : (effG === "youth" ? "🧒 Thiếu niên" : "♂ Nam")} · ${v.avg_render_sec_per_line != null ? ("⚡ " + Number(v.avg_render_sec_per_line).toFixed(2) + "s/câu · ") : ""}F0 ${v.pitch_f0_hz || 0} Hz · SNR ${v.snr_db || 0} dB · ${v.accent_label || "Trung tính"}`;
     document.getElementById("pwa-tr-badge").textContent = `${v.tier} · ${Number(v.score_total || 0).toFixed(1)}/10`;
     const confEl = document.getElementById("pwa-tr-conflict-banner");
     const unresolved = Boolean(v.gender_conflict && !cur.user_gender);
@@ -123,10 +130,14 @@
     const alias = (document.getElementById("pwa-tr-alias")?.value || "").trim();
     const comment = (document.getElementById("pwa-tr-comment")?.value || "").trim();
     app.progressDoc.voice_ratings = app.progressDoc.voice_ratings || {};
-    app.progressDoc.voice_ratings[v.group_id] = {
+    const prev = app.progressDoc.voice_ratings[v.group_id] || {};
+    app.progressDoc.voice_ratings[v.group_id] = Object.assign({}, prev, {
       voice_id: v.group_id,
       display_name: v.display_name,
+      engine_source: v.engine_source || "voiceforge",
+      avg_render_sec_per_line: v.avg_render_sec_per_line || null,
       score,
+      user_score_100: Math.round(score * 10),
       is_top: triageState.isTop,
       is_hidden: triageState.isBad,
       user_gender: triageState.gender,
@@ -136,10 +147,11 @@
       tags: triageState.isTop ? ["top_triage"] : (triageState.isBad ? ["rejected_triage"] : []),
       device: app.cfg?.deviceName || "Mobile-PWA",
       updated_at: new Date().toISOString(),
-    };
+    });
     app.saveProgressLocal();
     app.syncProgress("v46_quick_triage");
-    app.toast(`✓ Đã chấm "${alias || v.display_name}" (${triageState.gender === "female" ? "♀ Nữ" : (triageState.gender === "youth" ? "🧒 Thiếu niên" : "♂ Nam")} · ${score}/10)`);
+    app.renderVoiceAuditionArena?.();
+    app.toast(`✓ Đã chấm "${alias || v.display_name}" (${Math.round(score * 10)}/100đ)`);
     triageIdx = (triageIdx + 1) % Math.max(1, triageList.length);
     renderTriageCard();
   }

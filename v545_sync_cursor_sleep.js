@@ -7,9 +7,9 @@
   "use strict";
 
   const BUILD_INFO_FALLBACK = {
-    app_version: "V54.5",
+    app_version: "V54.6",
     schema_version: "cursor.v2",
-    build_hash: "v545-20261226-pmr",
+    build_hash: "v546-20261227-fix-voice",
     gcp_project_number: "64075694030",
   };
   const LS_CURSOR_KEY = "aki_v545_story_cursor_v2";
@@ -60,6 +60,22 @@
     _inited: false,
     _syncingNow: false,
     _lastAudioTickMs: 0,
+    _inCursorTabSync: false,
+    _openingChapterLock: false,
+
+    getLoadedMediaChapterNum(app) {
+      if (!app) return 0;
+      if (global.AkiV54Player && global.AkiV54Player._activePocketSession && Number(global.AkiV54Player._pocketLastReportedChapter || 0) > 0) {
+        return Number(global.AkiV54Player._pocketLastReportedChapter);
+      }
+      return Number(
+        (app.activeUnpacked && app.activeUnpacked.chapter && app.activeUnpacked.chapter.chapter_number) ||
+        (app.activeChapterMeta && app.activeChapterMeta.chapter && app.activeChapterMeta.chapter.chapter_number) ||
+        (app.activeChapterMeta && app.activeChapterMeta.chapter_number) ||
+        (app.activeChapter && app.activeChapter.chapter_number) ||
+        0
+      );
+    },
 
     getApp() {
       return global.AkiPWA || global.AkiCloudPWA || null;
@@ -281,7 +297,7 @@
       const audio = document.getElementById("pwa-audio");
       if (!app || !audio) return;
       const bid = app.getActiveBookId?.();
-      const chNum = global.AkiV54Player?.getCurrentChapterNumber?.() || Number((app.activeChapterMeta || app.activeChapter)?.chapter_number || 0);
+      const chNum = this.getLoadedMediaChapterNum(app);
       if (!bid || !chNum) return;
 
       let localSec = Number(audio.currentTime || 0);
@@ -334,13 +350,80 @@
       else this.updateLocalCursorFromAudio(true);
     },
 
-    // === Track B.3: One Story Cursor (Read <-> Listen <-> Cinema) ===
+    // === Track B.3: One Story Cursor (Read <-> Listen <-> Cinema) — Re-Entrancy & Anti-Flicker Hardened (V54.6) ===
     wireOneStoryCursor() {
       const app = this.getApp();
       if (!app || app._v545CursorWired) return;
       app._v545CursorWired = true;
+
+      // 1. Wrap openAkiChap so opening ANY media chapter IMMEDIATELY locks One Story Cursor & blocks recursive tab sync!
+      if (typeof app.openAkiChap === "function" && !app._v546OpenAkiWrapped) {
+        app._v546OpenAkiWrapped = true;
+        const origOpenAki = app.openAkiChap.bind(app);
+        app.openAkiChap = async (book, ch, targetTab) => {
+          if (this._openingChapterLock) return;
+          this._openingChapterLock = true;
+          this._inCursorTabSync = true;
+          try {
+            const bid = (book && book.book_id) || app.getActiveBookId?.();
+            const chN = Number((ch && ch.chapter_number) || 0);
+            if (bid && chN > 0) {
+              const prev = this.cursorsByBook[bid];
+              const keepSec = (prev && Number(prev.chapter_number) === chN) ? Number(prev.audio_sec || 0) : 0;
+              const keepSent = (prev && Number(prev.chapter_number) === chN) ? Number(prev.sentence_idx || 0) : 0;
+              this._saveCursor(bid, {
+                chapter_number: chN,
+                sentence_idx: keepSent,
+                audio_sec: keepSec,
+                last_mode: targetTab === "cinema" ? "cinema" : (targetTab === "read" ? "read" : "listen"),
+              }, false);
+            }
+            const res = await origOpenAki(book, ch, targetTab);
+            global.AkiV54Player?.updatePocketButtonLabel?.();
+            return res;
+          } finally {
+            this._openingChapterLock = false;
+            window.setTimeout(() => { this._inCursorTabSync = false; }, 120);
+          }
+        };
+      }
+
+      // 2. Wrap openReadChapter so opening ANY read chapter IMMEDIATELY updates One Story Cursor & never recurses!
+      if (typeof app.openReadChapter === "function" && !app._v546OpenReadWrapped) {
+        app._v546OpenReadWrapped = true;
+        const origOpenRead = app.openReadChapter.bind(app);
+        app.openReadChapter = async (bookId, chNum, highlightParaIdx, targetScrollPct) => {
+          const prevSync = this._inCursorTabSync;
+          this._inCursorTabSync = true;
+          try {
+            const res = await origOpenRead(bookId, chNum, highlightParaIdx, targetScrollPct);
+            const bid = bookId || app.getActiveBookId?.();
+            const chN = Number(app.activeReadChapterNum || chNum || 0);
+            if (bid && chN > 0) {
+              const prev = this.cursorsByBook[bid];
+              const sameCh = prev && Number(prev.chapter_number) === chN;
+              this._saveCursor(bid, {
+                chapter_number: chN,
+                sentence_idx: Number(highlightParaIdx) >= 0 ? Number(highlightParaIdx) : (sameCh ? Number(prev.sentence_idx || 0) : 0),
+                audio_sec: sameCh ? Number(prev.audio_sec || 0) : 0,
+                last_mode: "read",
+              }, false);
+            }
+            global.AkiV54Player?.updatePocketButtonLabel?.();
+            return res;
+          } finally {
+            window.setTimeout(() => { this._inCursorTabSync = prevSync; }, 100);
+          }
+        };
+      }
+
+      // 3. Wrap switchTab cleanly with strict re-entrancy guard (ZERO ping-pong / ZERO flicker!)
       const origSwitchTab = app.switchTab.bind(app);
       app.switchTab = (tab) => {
+        if (this._inCursorTabSync || this._openingChapterLock) {
+          origSwitchTab(tab);
+          return;
+        }
         // Snapshot leaving tab cursor BEFORE switching!
         if (document.getElementById("pwa-view-read")?.hidden === false) {
           this.updateLocalCursorFromRead();
@@ -349,7 +432,9 @@
         }
 
         origSwitchTab(tab);
+        global.AkiV54Player?.updatePocketButtonLabel?.();
 
+        if (tab !== "read" && tab !== "listen" && tab !== "cinema") return;
         const bid = app.getActiveBookId?.();
         const cur = this.getActiveCursor(bid);
         if (!cur || !cur.chapter_number) return;
@@ -364,37 +449,43 @@
 
     async syncReadViewToCursor(cur) {
       const app = this.getApp();
-      if (!app || !cur || !cur.chapter_number) return;
-      const bid = cur.book_id || app.getActiveBookId?.();
-      // ALWAYS align Read chapter to One Story Cursor even if an older chapter was previously open!
-      if (Number(app.activeReadChapterNum || 0) !== Number(cur.chapter_number)) {
-        await app.openReadChapter(bid, Number(cur.chapter_number));
+      if (!app || !cur || !cur.chapter_number || this._inCursorTabSync || this._openingChapterLock) return;
+      this._inCursorTabSync = true;
+      try {
+        const bid = cur.book_id || app.getActiveBookId?.();
+        if (Number(app.activeReadChapterNum || 0) !== Number(cur.chapter_number)) {
+          await app.openReadChapter(bid, Number(cur.chapter_number));
+        }
+        window.setTimeout(() => {
+          const body = document.getElementById("pwa-read-body");
+          if (!body) return;
+          const ps = Array.from(body.querySelectorAll("p"));
+          if (!ps.length) return;
+          let pIdx = Number(cur.sentence_idx || 0);
+          const chData = app.activeUnpacked?.chapter;
+          if (chData && Number(chData.chapter_number) === Number(cur.chapter_number) && Array.isArray(chData.line_timings) && chData.line_timings.length && ps.length !== chData.line_timings.length) {
+            pIdx = Math.round((pIdx / Math.max(1, chData.line_timings.length - 1)) * (ps.length - 1));
+          }
+          pIdx = Math.max(0, Math.min(ps.length - 1, pIdx));
+          const target = ps[pIdx];
+          if (target) {
+            target.scrollIntoView({ behavior: "smooth", block: "center" });
+            target.classList.add("v545-para-flash");
+            window.setTimeout(() => target.classList.remove("v545-para-flash"), 2000);
+          }
+        }, 120);
+      } finally {
+        window.setTimeout(() => { this._inCursorTabSync = false; }, 160);
       }
-      window.setTimeout(() => {
-        const body = document.getElementById("pwa-read-body");
-        if (!body) return;
-        const ps = Array.from(body.querySelectorAll("p"));
-        if (!ps.length) return;
-        let pIdx = Number(cur.sentence_idx || 0);
-        const chData = app.activeUnpacked?.chapter;
-        if (chData && Number(chData.chapter_number) === Number(cur.chapter_number) && Array.isArray(chData.line_timings) && chData.line_timings.length && ps.length !== chData.line_timings.length) {
-          pIdx = Math.round((pIdx / Math.max(1, chData.line_timings.length - 1)) * (ps.length - 1));
-        }
-        pIdx = Math.max(0, Math.min(ps.length - 1, pIdx));
-        const target = ps[pIdx];
-        if (target) {
-          target.scrollIntoView({ behavior: "smooth", block: "center" });
-          target.classList.add("v545-para-flash");
-          window.setTimeout(() => target.classList.remove("v545-para-flash"), 2000);
-        }
-      }, 120);
     },
 
     async syncMediaViewToCursor(cur, tab) {
       const app = this.getApp();
-      if (!app || !cur || !cur.chapter_number) return;
+      if (!app || !cur || !cur.chapter_number || this._inCursorTabSync || this._openingChapterLock) return;
       const audio = document.getElementById("pwa-audio");
-      const activeChNum = Number((app.activeChapterMeta || app.activeChapter)?.chapter_number || 0);
+      const activeChNum = this.getLoadedMediaChapterNum(app);
+
+      // Already on the exact right chapter! Just sync time/line/panel — ZERO reload!
       if (activeChNum === Number(cur.chapter_number) && audio && audio.src) {
         let targetSec = Number(cur.audio_sec || 0);
         const chData = app.activeUnpacked?.chapter;
@@ -403,17 +494,24 @@
           const lIdx = Math.max(0, Math.min(chData.line_timings.length - 1, Math.round((Number(cur.sentence_idx || 0) / Math.max(1, readPs - 1)) * (chData.line_timings.length - 1))));
           targetSec = Number(chData.line_timings[lIdx]?.start_sec || targetSec);
         }
-        if (Math.abs((audio.currentTime || 0) - targetSec) >= 2.0) {
+        if (Math.abs((audio.currentTime || 0) - targetSec) >= 2.0 && Number.isFinite(targetSec)) {
           audio.currentTime = targetSec;
           app.syncLineHighlight?.(targetSec, true);
           global.AkiV54Player?.updateCinemaThreeLine?.(targetSec, true);
         }
         return;
       }
-      // If active media is another chapter, try opening matching chapter from libraryIndex if available
+
+      // Pocket session already contains this chapter -> seek seamlessly inside it!
+      if (global.AkiV54Player?._activePocketSession && Array.isArray(global.AkiV54Player._activePocketSession.chapters) && global.AkiV54Player._activePocketSession.chapters.includes(Number(cur.chapter_number))) {
+        global.AkiV54Player.seekToChapter(Number(cur.chapter_number), Number(cur.audio_sec || 0));
+        return;
+      }
+
+      // Different chapter -> open matching .akichap ONCE under strict lock!
       const book = (app.libraryIndex?.books || []).find((b) => b.book_id === (cur.book_id || app.getActiveBookId?.()));
       const chObj = book && (book.chapters || []).find((c) => Number(c.chapter_number) === Number(cur.chapter_number));
-      if (book && chObj && !app._openingAkiChap) {
+      if (book && chObj && !this._openingChapterLock) {
         await app.openAkiChap(book, chObj, tab);
         const a2 = document.getElementById("pwa-audio");
         if (a2 && Number(cur.audio_sec || 0) > 1) {
@@ -697,7 +795,7 @@
         const app = this.getApp();
         const bid = app?.getActiveBookId?.();
         const cur = this.getActiveCursor(bid);
-        const curCh = Number(cur?.chapter_number || app?.activeReadChapterNum || (app?.activeChapterMeta || app?.activeChapter)?.chapter_number || 0);
+        const curCh = Number(cur?.chapter_number || app?.activeReadChapterNum || this.getLoadedMediaChapterNum(app) || 0);
         const book = (app?.libraryIndex?.books || []).find((b) => b.book_id === bid);
         const mediaSet = new Set((book?.chapters || []).map((c) => Number(c.chapter_number)));
         let activeRow = null;

@@ -7,7 +7,7 @@
   <meta name="theme-color" content="#0c1017">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
-  <title>AKI Reader Cloud · V54.5</title>
+  <title>AKI Reader Cloud · V54.6</title>
   <link rel="manifest" href="./manifest.webmanifest">
   <link rel="icon" href="./icon.svg" type="image/svg+xml">
   <link rel="apple-touch-icon" href="./icon-192.png">
@@ -19,7 +19,7 @@
     <header class="pwa-topbar">
       <div class="pwa-brand">
         <span class="brand-mark">AKI</span>
-        <span class="brand-text">Cloud PWA <small>V54.5</small></span>
+        <span class="brand-text">Cloud PWA <small>V54.6</small></span>
         <span class="net-pill" id="pwa-net-pill">Sẵn sàng</span>
         <button type="button" class="v48-pc-pill" id="pwa-pc-status-pill" title="Trạng thái Admin-PC (bấm để mở Điều khiển PC)">⚫ PC Tắt</button>
       </div>
@@ -44,7 +44,7 @@
       <section class="pwa-view is-active" id="pwa-view-library" data-view="library">
         <div class="container">
           <div class="banner-card" id="pwa-legacy-origin-banner" hidden style="border-color:#10b981;background:rgba(16,185,129,.14)">
-            <span>⚡ <strong>Bạn đang mở link cũ (github.io)</strong> — chuyển sang bản <strong>Cloudflare V54.5 mới</strong> để đăng nhập Google <strong>1 lần duy nhất</strong> (không bị hỏi lại) &amp; tự đồng bộ đủ 2.952 chương chuẩn!</span>
+            <span>⚡ <strong>Bạn đang mở link cũ (github.io)</strong> — chuyển sang bản <strong>Cloudflare V54.6 mới</strong> để đăng nhập Google <strong>1 lần duy nhất</strong> (không bị hỏi lại) &amp; tự đồng bộ đủ 2.952 chương chuẩn!</span>
             <a class="btn btn-primary btn-sm" href="https://aki-reader-pwa.aki-reader-cloud-auth-broker.workers.dev" style="text-decoration:none">🚀 Mở bản Cloudflare mới</a>
           </div>
           <div class="banner-card" id="pwa-dual-progress-banner" hidden>
@@ -216,6 +216,24 @@
           </div>
 
           <div class="listen-card listen-secondary-card" id="pwa-listen-secondary-card">
+            <!-- V54.6: Always-visible Pocket Session (Lockscreen 6-ch) + Quick Wall-Clock Sleep Bar -->
+            <div class="v546-pocket-sleep-strip" id="pwa-v546-pocket-strip" style="display:flex;flex-direction:column;gap:6px;padding:9px 10px;border-radius:10px;background:rgba(16,185,129,.10);border:1px solid rgba(16,185,129,.35);margin-bottom:8px">
+              <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap">
+                <button type="button" class="btn btn-accent btn-sm" id="btn-pwa-pocket-quick" style="flex:1 1 175px">📦 Gói bỏ túi 6 ch (~100p · Tắt màn hình)</button>
+                <select id="pwa-listen-sleep-quick" class="pwa-select" style="padding:5px 8px;font-size:12px" aria-label="Hẹn giờ tắt nhanh">
+                  <option value="0" selected>🌙 Hẹn tắt</option>
+                  <option value="15">15p</option>
+                  <option value="30">30p</option>
+                  <option value="45">45p</option>
+                  <option value="60">60p</option>
+                  <option value="90">90p</option>
+                  <option value="chapter">Hết chương</option>
+                </select>
+                <span class="voice-chip inline-compact" id="pwa-listen-sleep-quick-pill" hidden>🌙 00:00</span>
+                <button type="button" class="btn btn-ghost btn-sm" id="btn-pwa-listen-sleep-plus10-quick" hidden>+10p</button>
+              </div>
+              <div class="muted" id="pwa-pocket-quick-sub" style="font-size:11.5px;line-height:1.4">💡 <strong>Gói bỏ túi</strong> ghép sẵn 6 chương (~100 phút) thành 1 file M4A duy nhất để khi tắt màn hình iPhone/Android nghe liền nhiều chương không bị ngắt, kết hợp <strong>🌙 Hẹn tắt</strong> sẽ tự dừng êm đúng cuối câu.</div>
+            </div>
             <details class="pwa-more-controls" id="pwa-listen-more-details">
               <summary>⚙ Tốc độ · Hẹn ngủ · Đổi tranh · EQ · Âm nền · Lưu Offline</summary>
               <div class="pwa-more-controls-body">
@@ -286,6 +304,7 @@
               <strong id="pwa-cinema-title" class="cinema-title-ellipsis">Cinema</strong>
               <span id="pwa-cinema-counter" class="cinema-counter-pill">0 / 0</span>
               <button type="button" class="btn btn-primary btn-sm" id="btn-pwa-cinema-play">▶ Phát</button>
+              <button type="button" class="btn btn-accent btn-sm" id="btn-pwa-cinema-pocket" title="Nghe liền 6 chương (~100p) khi tắt màn hình">📦 Bỏ túi</button>
               <button type="button" class="btn btn-ghost btn-sm" id="btn-pwa-cinema-audio-only" title="Chỉ phát âm thanh — tắt ảnh & WebGL">🎧 Chỉ tiếng</button>
               <button type="button" class="btn btn-ghost btn-sm cinema-more-btn" id="btn-pwa-cinema-tools-toggle" aria-expanded="false" title="Webtoon, 2.5D, Motion, Style">⚙</button>
             </div>
@@ -390,24 +409,37 @@
         </div>
       </section>
 
-      <!-- 5B. VOICE AUDITION ARENA (V45.0 — TOP 60-100 VOICE FORGE TIER S/A ON IPHONE & TABLET) -->
+      <!-- 5B. VOICE AUDITION ARENA (V54.6 — FULL CATALOG: VOICE FORGE + VIENEU + PIPER + SPEED + UNRATED/RATED TABS) -->
       <section class="pwa-view" id="pwa-view-audition" data-view="audition" hidden>
         <div class="container">
           <div class="settings-card">
             <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap">
-              <h3>🎙 Phòng Tuyển &amp; Chấm Giọng Voice Forge (Tier S &amp; A)</h3>
+              <h3>🎙 Phòng Chấm Giọng Toàn Kho (Voice Forge · VieNeu · Piper)</h3>
               <div style="display:flex;gap:6px;flex-wrap:wrap">
                 <button type="button" class="btn btn-primary btn-sm" id="btn-pwa-quick-triage">⚡ Lướt chấm 1 tay</button>
-                <button type="button" class="btn btn-secondary btn-sm" id="btn-pwa-audition-reload">↻ Nạp từ Drive</button>
+                <button type="button" class="btn btn-secondary btn-sm" id="btn-pwa-audition-reload">↻ Nạp mới từ Drive</button>
               </div>
             </div>
-            <p class="muted" id="pwa-audition-summary">Lướt nghe so sánh WAV gốc ↔ Bản Clone VieNeu, ghi đè ♂/♀, xem review Qwen4-35B, chấm 1–10 &amp; gắn ★ Top để Sync V3 về PC.</p>
+            <p class="muted" id="pwa-audition-summary">Đầy đủ 100% kho Voice Forge + VieNeu Preset + Piper kèm thời gian render trung bình (giọng nhanh được ưu tiên khi bằng điểm) · Sync V3 về PC.</p>
+            <div class="hero-btns" id="pwa-aud-status-tabs" style="margin:8px 0;gap:6px">
+              <button type="button" class="btn btn-primary btn-sm is-active" data-aud-status="unrated" id="btn-aud-tab-unrated">📋 Chưa chấm (0)</button>
+              <button type="button" class="btn btn-secondary btn-sm" data-aud-status="rated" id="btn-aud-tab-rated">✅ Đã chấm (0)</button>
+              <button type="button" class="btn btn-ghost btn-sm" data-aud-status="all" id="btn-aud-tab-all">📚 Tất cả (0)</button>
+            </div>
             <div class="pwa-audition-filters">
-              <input type="search" id="pwa-aud-search" class="pwa-input" placeholder="Tìm tên giọng, vai, review…">
+              <input type="search" id="pwa-aud-search" class="pwa-input" placeholder="Tìm tên giọng, vai, màu giọng, engine…">
+              <select id="pwa-aud-source" class="pwa-select" aria-label="Lọc nguồn engine giọng">
+                <option value="all" selected>Tất cả nguồn (VF · VieNeu · Piper)</option>
+                <option value="piper">🚀 Piper (Siêu nhanh CPU)</option>
+                <option value="vieneu">⚡ VieNeu Preset (Built-in)</option>
+                <option value="voiceforge">🎙 Voice Forge (Zero-Shot Clone)</option>
+              </select>
               <select id="pwa-aud-tier" class="pwa-select" aria-label="Lọc hạng giọng">
-                <option value="all">Tất cả Tier S &amp; A</option>
+                <option value="all">Tất cả Tier (S+ / S / A / B)</option>
+                <option value="Tier S+">👑 Tier S+</option>
                 <option value="Tier S">🏆 Tier S</option>
                 <option value="Tier A">✨ Tier A</option>
+                <option value="Tier B">🔹 Tier B</option>
                 <option value="conflict">⚠ Lệch Nam/Nữ cần duyệt</option>
               </select>
               <select id="pwa-aud-gender" class="pwa-select" aria-label="Lọc giới tính">
@@ -421,6 +453,12 @@
                 <option value="trung">Miền Trung</option>
                 <option value="nam">Miền Nam</option>
                 <option value="trung_tinh">Trung tính</option>
+              </select>
+              <select id="pwa-aud-sort" class="pwa-select" aria-label="Sắp xếp danh sách giọng">
+                <option value="unrated_first" selected>Sắp: Ưu tiên điểm hệ thống + Tốc độ</option>
+                <option value="speed_fast">⚡ Sắp: Tốc độ render nhanh nhất</option>
+                <option value="score_desc">🏆 Sắp: Điểm chấm cao nhất</option>
+                <option value="name_asc">🔤 Sắp: Tên A → Z</option>
               </select>
             </div>
             <audio id="pwa-audition-audio" preload="none" playsinline></audio>
